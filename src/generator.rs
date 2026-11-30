@@ -293,27 +293,25 @@ impl {class} {{
     ));
 }
 
-pub fn generate_model(name: &str) {
-    if !guard_project() {
-        return;
-    }
-    println!("{}", "🔨 Generating Model...".bright_purple().bold());
-
-    let lower = to_snake_case(name);
-    let class = capitalize_first(name);
-    let table = format!("{}s", lower);
-
-    let code = format!(
+pub fn build_model_code(class: &str, table: &str) -> String {
+    format!(
         r#"use pakem::prelude::*;
 use serde::{{Serialize, Deserialize}};
 use sqlx::FromRow;
 
 // =========================================================================
-//  {class} MODEL (Eloquent / Active Record)
+//  {class} MODEL (Pakem ORM — Native Pool + Typed Columns)
 // =========================================================================
+//
+// Contoh query cepat (native pool, tanpa sqlx::Any):
+//   let rows = {class}::native(req.db())
+//       .order_col({class}::ID.desc())
+//       .limit(50)
+//       .get()
+//       .await?;
 
 #[derive(Debug, Serialize, Deserialize, FromRow, Clone, Default, PakemModel)]
-#[table("{table}")]
+#[pakem(table = "{table}", naming = "snake_plural")]
 pub struct {class} {{
     pub id: i64,
     // Add custom fields here, e.g.:
@@ -333,7 +331,20 @@ impl {class} {{
 "#,
         class = class,
         table = table,
-    );
+    )
+}
+
+pub fn generate_model(name: &str) {
+    if !guard_project() {
+        return;
+    }
+    println!("{}", "🔨 Generating Model...".bright_purple().bold());
+
+    let lower = to_snake_case(name);
+    let class = capitalize_first(name);
+    let table = format!("{}s", lower);
+
+    let code = build_model_code(&class, &table);
 
     let path = format!("src/app/models/{}.rs", lower);
     fs::write(&path, &code).ok();
@@ -343,9 +354,9 @@ impl {class} {{
     );
     print_success(&format!("Model: {}", path));
 
-    // Also generate migration
+    // Also generate migration (including deleted_at for soft deletes)
     generate_migration_raw(&format!("create_{}_table", table), Some(&format!(
-        "CREATE TABLE IF NOT EXISTS {table} (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,\n    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP\n);\n",
+        "CREATE TABLE IF NOT EXISTS {table} (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,\n    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,\n    deleted_at DATETIME DEFAULT NULL\n);\n",
         table = table
     )));
 }
@@ -420,32 +431,52 @@ use crate::app::models::{lower}::{class};
 pub struct {class}Controller;
 
 impl {class}Controller {{
-    /// GET /{lower} — list all records
-    pub async fn index(State(state): State<AppState>) -> Html<String> {{
-        let mut ctx = Context::new();
-        ctx.insert("title", "{class}s");
-        Html(state.view.render("{lower}/index.blade.rs", &ctx))
+    /// GET /{lower} — list all records (native pool + positional decode)
+    pub async fn index(req: Request) -> impl IntoResponse {{
+        let items = {class}::native(req.db())
+            .order_col({class}::ID.desc())
+            .limit(50)
+            .get()
+            .await
+            .unwrap_or_default();
+
+        View::make("{lower}.index")
+            .with("title", "{class}s")
+            .with("items", items)
+            .render(req)
+            .await
     }}
 
     /// GET /{lower}/create — show create form
-    pub async fn create(State(state): State<AppState>) -> Html<String> {{
-        let mut ctx = Context::new();
-        ctx.insert("title", "Create {class}");
-        Html(state.view.render("{lower}/create.blade.rs", &ctx))
+    pub async fn create(req: Request) -> impl IntoResponse {{
+        View::make("{lower}.create")
+            .with("title", "Create {class}")
+            .render(req)
+            .await
     }}
 
     /// GET /{lower}/:id — show single record
-    pub async fn show(State(state): State<AppState>) -> Html<String> {{
-        let mut ctx = Context::new();
-        ctx.insert("title", "{class} Detail");
-        Html(state.view.render("{lower}/show.blade.rs", &ctx))
+    pub async fn show(req: Request) -> impl IntoResponse {{
+        let id = req.id_or_fail().unwrap_or(0);
+        let item = {class}::find(req.db(), id).await.ok().flatten();
+
+        View::make("{lower}.show")
+            .with("title", "{class} Detail")
+            .with("item", item)
+            .render(req)
+            .await
     }}
 
     /// GET /{lower}/:id/edit — show edit form
-    pub async fn edit(State(state): State<AppState>) -> Html<String> {{
-        let mut ctx = Context::new();
-        ctx.insert("title", "Edit {class}");
-        Html(state.view.render("{lower}/edit.blade.rs", &ctx))
+    pub async fn edit(req: Request) -> impl IntoResponse {{
+        let id = req.id_or_fail().unwrap_or(0);
+        let item = {class}::find(req.db(), id).await.ok().flatten();
+
+        View::make("{lower}.edit")
+            .with("title", "Edit {class}")
+            .with("item", item)
+            .render(req)
+            .await
     }}
 }}
 "#,
@@ -2526,4 +2557,26 @@ impl {pascal_name}Tool {{
 
     println!("\n  ✨ AI Skill & Tool [{}] ready for Gemini, Claude, OpenAI & Antigravity!", pascal_name);
     print_hint(&format!("AI assistants can now call `{}` function safely through your Pakem services.", snake_name));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_p6_build_model_code_uses_pakem_attribute_and_native_example() {
+        let code = build_model_code("Product", "products");
+        assert!(code.contains("#[pakem(table = \"products\", naming = \"snake_plural\")]"));
+        assert!(code.contains("Product::native(req.db())"));
+        assert!(code.contains("Product::ID.desc()"));
+    }
+
+    #[test]
+    fn test_p6_build_crud_controller_uses_unified_request_and_native_orm() {
+        let ctrl = build_crud_controller("product", "Product", &[]);
+        assert!(ctrl.contains("req: Request"));
+        assert!(ctrl.contains("Product::native(req.db())"));
+        assert!(ctrl.contains("View::make(\"product.index\")"));
+        assert!(!ctrl.contains("State(state): State<AppState>"));
+    }
 }

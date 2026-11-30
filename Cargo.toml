@@ -1,6 +1,6 @@
 [package]
 name = "canting"
-version = "1.1.0"
+version = "1.1.1"
 edition = "2024"
 description = "The official Artisan-like CLI toolchain for Pakem Framework"
 license = "MIT"

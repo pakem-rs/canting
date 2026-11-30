@@ -6,6 +6,14 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.1.1] - 2026-12-01
+
+### ⚡ Fase P6 — Pembaruan Template `make:model` & `make:crud` (ORM Native & Typed Columns)
+- `make:model` kini menghasilkan atribut `#[pakem(table = "...", naming = "snake_plural")]` beserta contoh penggunaan `Model::native(req.db()).order_col(Model::ID.desc())` dan kolom `deleted_at` di migrasi awal.
+- `make:crud` (`build_crud_controller`) diperbarui agar mengikuti standar `AGENTS.md` (`req: Request`, `impl IntoResponse`, `View::make(...).render(req).await`) serta memakai `Model::native(req.db())` + `Model::ID.desc()`.
+
+---
+
 ## [1.1.0] - 2026-11-30
 
 ### 🖥️ Fix Kritis: `desktop:init`, `desktop:run`, `desktop:build` — Native WebView dengan `wry`
