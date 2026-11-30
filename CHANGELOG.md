@@ -6,6 +6,57 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.1.0] - 2026-11-30
+
+### 🖥️ Fix Kritis: `desktop:init`, `desktop:run`, `desktop:build` — Native WebView dengan `wry`
+
+#### 🔴 Bug yang Diperbaiki
+
+- **[Critical] `desktop:init` tidak inject `[[bin]]` ke `Cargo.toml` user** — Root cause utama
+  mengapa `canting desktop:run` dan `canting desktop:build` selalu gagal dengan error
+  `"no bin target named desktop"`. Sekarang `desktop:init` secara otomatis menyuntikkan
+  entry `[[bin]] name = "desktop"` ke `Cargo.toml` proyek user.
+
+- **[Critical] `src/bin/desktop.rs` yang di-generate berisi `cargo run` rekursif** —
+  Binary `desktop` lama memanggil `cargo run --bin <app>` dari dalam proses yang sendiri
+  sudah di-jalankan `cargo run`, menyebabkan deadlock dan kegagalan startup.
+  Sekarang server Axum di-spawn langsung di OS thread terpisah menggunakan Tokio runtime
+  mandiri — tanpa cargo di dalam cargo.
+
+- **[Critical] Port race condition** — Listener ephemeral di-`drop()` sebelum child process
+  sempat bind, membuat OS bebas memberikan port tersebut ke proses lain. Sekarang listener
+  yang sudah di-bind diserahkan langsung ke Axum server (via `tokio::net::TcpListener::from_std`)
+  tanpa pernah di-drop.
+
+- **[Major] "Native WebView" palsu** — Implementasi lama hanya membuka URL di browser default
+  (`cmd /c start <url>`) bukan native window. Sekarang menggunakan crate `wry` (by Tauri team)
+  yang menghasilkan native WebView window: **WebView2** di Windows, **WKWebView** di macOS,
+  dan **WebKitGTK** di Linux.
+
+- **[Minor] Typo alias `desktop:ini`** — Ditambahkan alias `desktop:ini` agar toleran terhadap
+  typo umum (tanpa `t` di akhir).
+
+#### ✅ Perubahan Baru
+
+- `desktop:init` sekarang otomatis:
+  1. Membuat `desktop.toml` (konfigurasi window)
+  2. Membuat `src/bin/desktop.rs` yang benar (wry-based, monolithic, tanpa cargo rekursif)
+  3. Menyuntikkan `[[bin]] name = "desktop"` ke `Cargo.toml`
+  4. Menyuntikkan `wry = "0.47"` ke `[dependencies]` di `Cargo.toml`
+
+- Output `desktop:init` kini menampilkan panduan `create_router_and_serve()` yang perlu
+  ditambahkan developer ke `src/lib.rs` agar binary desktop bisa memanggil server Axum.
+
+- Guard check di `desktop:run` dan `desktop:build`: mendeteksi bila `desktop:init` belum
+  dijalankan dan memberikan pesan error yang informatif, bukan langsung crash.
+
+- Unit test `test_init_desktop_config_creates_files` diperbarui untuk memverifikasi:
+  - `desktop.toml` terbuat dengan nilai yang benar
+  - `src/bin/desktop.rs` menggunakan `wry` dan lib crate name yang benar
+  - `Cargo.toml` mendapat entry `[[bin]] desktop` dan dependensi `wry`
+
+---
+
 ## [1.0.6] - 2026-11-28
 
 ### 📦 Sinkronisasi `pakem v1.0.6` & Dokumentasi

@@ -445,7 +445,7 @@ enum Commands {
 
     // ─── Desktop Compilation Engine ──────────────────────────────────────────
     /// Initialize desktop mode configurations (desktop.toml & src/bin/desktop.rs)
-    #[command(name = "desktop:init")]
+    #[command(name = "desktop:init", alias = "desktop:ini")]
     DesktopInit {
         /// Window title [default: project name]
         #[arg(short, long)]

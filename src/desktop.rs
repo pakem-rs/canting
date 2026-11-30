@@ -23,13 +23,18 @@ pub fn init_desktop_config_at(base: &Path, title: Option<&str>, width: u32, heig
             }
             None
         })
-        .unwrap_or_else(|| "Pakem Desktop".to_string());
+        .unwrap_or_else(|| "pakem_app".to_string());
 
     let win_title = title.unwrap_or(&app_name);
 
-    println!("{}", format!("🖥️  Initializing Pakem Desktop Engine for [{}]...", win_title).bright_purple().bold());
+    println!(
+        "{}",
+        format!("🖥️  Initializing Pakem Desktop Engine for [{}]...", win_title)
+            .bright_purple()
+            .bold()
+    );
 
-    // 1. Generate desktop.toml
+    // ── 1. Generate desktop.toml ──────────────────────────────────────────────
     let desktop_toml = format!(
         r#"# Pakem Desktop Application Configuration
 [app]
@@ -60,99 +65,265 @@ embedded_database = true
 
     let toml_path = base.join("desktop.toml");
     let _ = fs::write(&toml_path, desktop_toml);
-    println!("  {} {}", "✅".green(), format!("Generated {}", toml_path.display()).bright_green());
+    println!(
+        "  {} {}",
+        "✅".green(),
+        format!("Generated {}", toml_path.display()).bright_green()
+    );
 
-    // 2. Generate src/bin/desktop.rs
+    // ── 2. Generate src/bin/desktop.rs ───────────────────────────────────────
+    //
+    //    Arsitektur yang benar:
+    //      a) Bind listener di port ephemeral dan JANGAN di-drop (zero race condition)
+    //      b) Serahkan listener langsung ke Axum server di background OS thread
+    //         (BUKAN `cargo run` rekursif dari dalam cargo — ini bug kritis yang lama)
+    //      c) Buka native WebView window menggunakan crate `wry`
+    //         (BUKAN membuka browser default dengan `cmd /c start`)
+    //      d) Event loop wry memblok main thread hingga window ditutup
+    //
+    //    Hasilnya: 1 binary .exe mandiri, tampak seperti native desktop app.
     let bin_dir = base.join("src/bin");
     fs::create_dir_all(&bin_dir).ok();
 
+    // lib crate name: nama paket dengan '-' diganti '_'
+    let lib_name = app_name.replace('-', "_");
+
     let desktop_rs = format!(
         r#"//! Pakem Desktop Application Entrypoint
-//! Runs internal Axum web server and opens a high-performance native WebView window.
+//! Runs internal Axum web server and opens a native WebView window via `wry`.
+//!
+//! Architecture:
+//!   1. Bind to an ephemeral loopback port (keep the TcpListener alive — no race condition)
+//!   2. Spawn the Pakem Axum server in a background OS thread using the already-bound listener
+//!   3. Open a native WebView window (wry) pointing at that local URL
+//!   4. Block the main thread in the wry event loop until the window is closed
 
-use std::net::TcpListener;
-
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {{
-    // 1. Bind to ephemeral port
-    let listener = TcpListener::bind("127.0.0.1:0")?;
-    let local_addr = listener.local_addr()?;
-    let port = local_addr.port();
-    drop(listener);
-
+fn main() -> Result<(), Box<dyn std::error::Error>> {{
+    // ── 1. Bind ephemeral port dan simpan listener (jangan di-drop!) ──────────
+    //    Menyerahkan listener langsung ke server menghilangkan race condition
+    //    di mana OS bisa memberikan port ke proses lain di antara drop() dan bind().
+    let std_listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    std_listener.set_nonblocking(true)?;
+    let port = std_listener.local_addr()?.port();
     let target_url = format!("http://127.0.0.1:{{}}", port);
-    println!("🚀 [Pakem Desktop] Starting internal server on {{}}", target_url);
 
-    // 2. Spawn Pakem server in background Tokio thread
-    tokio::spawn(async move {{
-        std::env::set_var("PORT", port.to_string());
-        if let Err(e) = std::process::Command::new("cargo")
-            .args(["run", "--bin", "{app_name}"])
-            .status() {{
-            eprintln!("Server error: {{}}", e);
-        }}
+    println!("🚀 [Pakem Desktop] Internal server akan listen di {{}}", target_url);
+
+    // ── 2. Spawn Axum server di dedicated OS thread ───────────────────────────
+    //    Thread ini memiliki Tokio runtime-nya sendiri dan menerima listener yang
+    //    sudah di-bind — tanpa cargo run di dalam cargo run (bug kritis yang lama).
+    let server_url = target_url.clone();
+    std::thread::spawn(move || {{
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("Gagal membuat Tokio runtime untuk Pakem server");
+
+        rt.block_on(async move {{
+            // Convert std listener ke tokio listener
+            let tokio_listener = tokio::net::TcpListener::from_std(std_listener)
+                .expect("Gagal mengkonversi TcpListener ke tokio");
+
+            println!("⚡ [Pakem Desktop] Server siap di {{}}", server_url);
+
+            // Gunakan fungsi create_router_and_serve() dari lib crate pakem app.
+            // Pastikan src/lib.rs mengekspor fungsi ini — lihat petunjuk desktop:init.
+            if let Err(e) = {lib_name}::create_router_and_serve(tokio_listener).await {{
+                eprintln!("❌ [Pakem Desktop] Server error: {{}}", e);
+            }}
+        }});
     }});
 
-    // 3. Launch native system WebView or browser window
-    println!("🖥️  [Pakem Desktop] Opening native window: {{}}", target_url);
-    #[cfg(target_os = "windows")]
-    {{
-        std::process::Command::new("cmd")
-            .args(["/c", "start", &target_url])
-            .spawn()?;
-    }}
-    #[cfg(target_os = "macos")]
-    {{
-        std::process::Command::new("open")
-            .arg(&target_url)
-            .spawn()?;
-    }}
-    #[cfg(target_os = "linux")]
-    {{
-        std::process::Command::new("xdg-open")
-            .arg(&target_url)
-            .spawn()?;
-    }}
+    // ── 3. Tunggu sebentar agar server siap menerima koneksi ─────────────────
+    std::thread::sleep(std::time::Duration::from_millis(400));
 
-    println!("✨ [Pakem Desktop] App running. Press Ctrl+C in this terminal to exit.");
-    tokio::signal::ctrl_c().await?;
-    println!("🛑 [Pakem Desktop] Shutting down.");
-    Ok(())
+    // ── 4. Buka native WebView window menggunakan wry ─────────────────────────
+    //    wry menggunakan WebView2 (Windows), WKWebView (macOS), WebKitGTK (Linux).
+    //    Hasilnya: native window, bukan tab browser biasa.
+    println!("🖥️  [Pakem Desktop] Membuka native window: {{}}", target_url);
+
+    let event_loop = wry::application::event_loop::EventLoop::new();
+
+    let window = wry::application::window::WindowBuilder::new()
+        .with_title("{win_title}")
+        .with_inner_size(wry::application::dpi::LogicalSize::new({width}u32, {height}u32))
+        .with_min_inner_size(wry::application::dpi::LogicalSize::new(800u32, 600u32))
+        .build(&event_loop)?;
+
+    let _webview = wry::webview::WebViewBuilder::new(window)?
+        .with_url(&target_url)?
+        .build()?;
+
+    println!("✨ [Pakem Desktop] Aplikasi berjalan. Tutup jendela untuk keluar.");
+
+    // ── 5. Jalankan event loop (memblok hingga window ditutup) ────────────────
+    event_loop.run(move |event, _, control_flow| {{
+        use wry::application::event::{{Event, WindowEvent}};
+        use wry::application::event_loop::ControlFlow;
+
+        *control_flow = ControlFlow::Wait;
+        if let Event::WindowEvent {{
+            event: WindowEvent::CloseRequested,
+            ..
+        }} = event
+        {{
+            println!("🛑 [Pakem Desktop] Window ditutup. Shutting down.");
+            *control_flow = ControlFlow::Exit;
+        }}
+    }});
 }}
 "#,
-        app_name = app_name
+        lib_name = lib_name,
+        win_title = win_title,
+        width = width,
+        height = height,
     );
 
     let desktop_bin_path = bin_dir.join("desktop.rs");
     let _ = fs::write(&desktop_bin_path, desktop_rs);
-    println!("  {} {}", "✅".green(), format!("Generated {}", desktop_bin_path.display()).bright_green());
+    println!(
+        "  {} {}",
+        "✅".green(),
+        format!("Generated {}", desktop_bin_path.display()).bright_green()
+    );
 
-    println!("\n  ✨ Desktop mode initialized successfully!");
-    println!("  💡 Run your desktop app with: {}", "canting desktop:run".bright_cyan());
-    println!("  💡 Compile standalone release with: {}", "canting desktop:build".bright_cyan());
+    // ── 3. Inject [[bin]] desktop ke Cargo.toml proyek user ──────────────────
+    //    INI ADALAH BUG UTAMA yang menyebabkan `cargo run --bin desktop` dan
+    //    `cargo build --bin desktop` selalu gagal — entry [[bin]] tidak pernah ditambahkan.
+    inject_cargo_bin_entry(base);
+
+    // ── 4. Inject dependensi wry ke Cargo.toml proyek user ───────────────────
+    inject_wry_dependency(base);
+
+    println!();
+    println!("  ✨ Desktop mode initialized successfully!");
+    println!();
+    println!(
+        "  {} Tambahkan fungsi ini ke {} proyek kamu:",
+        "📌".bright_yellow(),
+        "src/lib.rs".bright_white()
+    );
+    println!("  {}", "pub async fn create_router_and_serve(".bright_cyan());
+    println!("  {}", "    listener: tokio::net::TcpListener,".bright_cyan());
+    println!("  {}", ") -> Result<(), Box<dyn std::error::Error>> {".bright_cyan());
+    println!("  {}", "    let app = /* router Axum kamu */;".bright_cyan());
+    println!("  {}", "    axum::serve(listener, app).await?;".bright_cyan());
+    println!("  {}", "    Ok(())".bright_cyan());
+    println!("  {}", "}".bright_cyan());
+    println!();
+    println!("  💡 Run desktop  : {}", "canting desktop:run".bright_cyan());
+    println!("  💡 Build .exe   : {}", "canting desktop:build".bright_cyan());
+}
+
+/// Menambahkan entry `[[bin]] name = "desktop"` ke Cargo.toml proyek user.
+/// Tanpa ini, `cargo run --bin desktop` dan `cargo build --bin desktop` selalu gagal.
+fn inject_cargo_bin_entry(base: &Path) {
+    let cargo_path = base.join("Cargo.toml");
+    let Ok(content) = fs::read_to_string(&cargo_path) else {
+        return;
+    };
+
+    if content.contains("name = \"desktop\"") {
+        println!(
+            "  {} {}",
+            "ℹ️ ".bright_blue(),
+            "[[bin]] desktop sudah ada di Cargo.toml — dilewati.".bright_blue()
+        );
+        return;
+    }
+
+    let bin_entry = "\n[[bin]]\nname = \"desktop\"\npath = \"src/bin/desktop.rs\"\n";
+    match fs::write(&cargo_path, content + bin_entry) {
+        Ok(_) => println!(
+            "  {} {}",
+            "✅".green(),
+            "Injected [[bin]] desktop entry ke Cargo.toml".bright_green()
+        ),
+        Err(e) => println!("  {} Gagal update Cargo.toml: {}", "⚠️ ".yellow(), e),
+    }
+}
+
+/// Menambahkan dependensi `wry` ke Cargo.toml proyek user.
+fn inject_wry_dependency(base: &Path) {
+    let cargo_path = base.join("Cargo.toml");
+    let Ok(content) = fs::read_to_string(&cargo_path) else {
+        return;
+    };
+
+    if content.contains("wry") {
+        println!(
+            "  {} {}",
+            "ℹ️ ".bright_blue(),
+            "wry dependency sudah ada — dilewati.".bright_blue()
+        );
+        return;
+    }
+
+    // Sisipkan tepat setelah baris "[dependencies]"
+    let updated = if let Some(pos) = content.find("[dependencies]") {
+        let insert_at = pos + "[dependencies]".len();
+        let mut s = content.clone();
+        s.insert_str(insert_at, "\nwry = \"0.47\"");
+        s
+    } else {
+        // Tidak ada [dependencies] section — tambahkan di akhir
+        content + "\n[dependencies]\nwry = \"0.47\"\n"
+    };
+
+    match fs::write(&cargo_path, updated) {
+        Ok(_) => println!(
+            "  {} {}",
+            "✅".green(),
+            "Ditambahkan wry = \"0.47\" ke [dependencies] Cargo.toml".bright_green()
+        ),
+        Err(e) => println!("  {} Gagal menambahkan wry: {}", "⚠️ ".yellow(), e),
+    }
 }
 
 pub fn run_desktop(port: u16) {
     if !Path::new("Cargo.toml").exists() {
-        println!("{}", "❌ Error: This command must be run inside a Pakem project root.".red().bold());
+        println!(
+            "{}",
+            "❌ Error: This command must be run inside a Pakem project root."
+                .red()
+                .bold()
+        );
         return;
     }
 
     if !Path::new("desktop.toml").exists() {
-        println!("{}", "⚠️  desktop.toml not found. Initializing desktop config first...".bright_yellow());
+        println!(
+            "{}",
+            "⚠️  desktop.toml not found. Initializing desktop config first..."
+                .bright_yellow()
+        );
         init_desktop_config(None, 1200, 800);
     }
 
-    println!("{}", "🖥️  Starting Pakem Desktop Window...".bright_purple().bold());
-    let args = vec!["run", "--bin", "desktop"];
+    // Guard: pastikan [[bin]] desktop sudah ada sebelum memanggil cargo
+    let cargo_content = fs::read_to_string("Cargo.toml").unwrap_or_default();
+    if !cargo_content.contains("name = \"desktop\"") {
+        println!(
+            "{}",
+            "⚠️  [[bin]] desktop tidak ditemukan di Cargo.toml.\n   Jalankan `canting desktop:init` terlebih dahulu."
+                .bright_yellow()
+        );
+        return;
+    }
+
+    println!(
+        "{}",
+        "🖥️  Starting Pakem Desktop Window...".bright_purple().bold()
+    );
+
     if port > 0 {
-        // SAFETY: set_var is called in single-threaded CLI context prior to spawning child processes
+        // SAFETY: set_var dipanggil di single-threaded CLI sebelum spawn child process
         unsafe {
             std::env::set_var("PORT", port.to_string());
         }
     }
 
-    let status = Command::new("cargo").args(args).status();
+    let status = Command::new("cargo").args(["run", "--bin", "desktop"]).status();
     if let Err(e) = status {
         println!("{} Failed to launch desktop app: {}", "❌".red(), e);
     }
@@ -160,16 +331,41 @@ pub fn run_desktop(port: u16) {
 
 pub fn build_desktop(release: bool) {
     if !Path::new("Cargo.toml").exists() {
-        println!("{}", "❌ Error: This command must be run inside a Pakem project root.".red().bold());
+        println!(
+            "{}",
+            "❌ Error: This command must be run inside a Pakem project root."
+                .red()
+                .bold()
+        );
         return;
     }
 
     if !Path::new("desktop.toml").exists() {
-        println!("{}", "⚠️  desktop.toml not found. Initializing desktop config first...".bright_yellow());
+        println!(
+            "{}",
+            "⚠️  desktop.toml not found. Initializing desktop config first..."
+                .bright_yellow()
+        );
         init_desktop_config(None, 1200, 800);
     }
 
-    println!("{}", "📦 Compiling Standalone Pakem Desktop Executable...".bright_purple().bold());
+    // Guard: pastikan [[bin]] desktop sudah ada sebelum memanggil cargo
+    let cargo_content = fs::read_to_string("Cargo.toml").unwrap_or_default();
+    if !cargo_content.contains("name = \"desktop\"") {
+        println!(
+            "{}",
+            "⚠️  [[bin]] desktop tidak ditemukan di Cargo.toml.\n   Jalankan `canting desktop:init` terlebih dahulu."
+                .bright_yellow()
+        );
+        return;
+    }
+
+    println!(
+        "{}",
+        "📦 Compiling Standalone Pakem Desktop Executable..."
+            .bright_purple()
+            .bold()
+    );
 
     let mut args = vec!["build", "--bin", "desktop"];
     if release {
@@ -180,12 +376,23 @@ pub fn build_desktop(release: bool) {
     match status {
         Ok(s) if s.success() => {
             let target_sub = if release { "release" } else { "debug" };
-            let exe_name = if cfg!(target_os = "windows") { "desktop.exe" } else { "desktop" };
+            let exe_name = if cfg!(target_os = "windows") {
+                "desktop.exe"
+            } else {
+                "desktop"
+            };
             let output_path = format!("target/{}/{}", target_sub, exe_name);
 
-            println!("  {} {}", "✅".green(), "Standalone Desktop compilation succeeded!".bold());
-            println!("  📂 Output executable: {}", output_path.bright_green());
-            println!("  💡 Single file, zero-dependency native desktop application ready for distribution.");
+            println!(
+                "  {} {}",
+                "✅".green(),
+                "Standalone Desktop compilation succeeded!".bold()
+            );
+            println!(
+                "  📂 Output executable: {}",
+                output_path.bright_green()
+            );
+            println!("  💡 Single .exe mandiri siap didistribusikan — tidak perlu browser terinstall.");
         }
         Ok(_) => {
             println!("{} Compilation failed.", "❌".red());
@@ -202,24 +409,48 @@ mod tests {
 
     #[test]
     fn test_init_desktop_config_creates_files() {
-        let temp_dir = std::env::temp_dir().join(format!("pakem_desk_test_{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let temp_dir = std::env::temp_dir().join(format!(
+            "pakem_desk_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
         fs::create_dir_all(temp_dir.join("src")).expect("create src");
-        fs::write(temp_dir.join("Cargo.toml"), "[package]\nname = \"kasir_pos\"\nversion = \"1.0.0\"\n").unwrap();
+        // Sertakan [dependencies] agar injection bisa berjalan dengan benar
+        fs::write(
+            temp_dir.join("Cargo.toml"),
+            "[package]\nname = \"kasir_pos\"\nversion = \"1.0.0\"\n\n[dependencies]\n",
+        )
+        .unwrap();
 
         init_desktop_config_at(&temp_dir, Some("Kasir POS Pintar"), 1366, 768);
 
+        // desktop.toml harus ada
         let toml_file = temp_dir.join("desktop.toml");
-        assert!(toml_file.exists());
+        assert!(toml_file.exists(), "desktop.toml harus dibuat");
         let toml_content = fs::read_to_string(toml_file).unwrap();
         assert!(toml_content.contains("Kasir POS Pintar"));
         assert!(toml_content.contains("width = 1366"));
         assert!(toml_content.contains("height = 768"));
 
+        // src/bin/desktop.rs harus ada dan berisi wry
         let bin_file = temp_dir.join("src/bin/desktop.rs");
-        assert!(bin_file.exists());
-        let bin_content = fs::read_to_string(bin_file).unwrap();
-        assert!(bin_content.contains("Pakem Desktop"));
-        assert!(bin_content.contains("kasir_pos"));
+        assert!(bin_file.exists(), "src/bin/desktop.rs harus dibuat");
+        let bin_content = fs::read_to_string(&bin_file).unwrap();
+        assert!(bin_content.contains("wry"), "desktop.rs harus menggunakan wry");
+        assert!(bin_content.contains("kasir_pos"), "lib crate name harus kasir_pos");
+
+        // Cargo.toml harus punya [[bin]] desktop dan wry
+        let cargo_content = fs::read_to_string(temp_dir.join("Cargo.toml")).unwrap();
+        assert!(
+            cargo_content.contains("name = \"desktop\""),
+            "[[bin]] desktop harus diinjeksi ke Cargo.toml"
+        );
+        assert!(
+            cargo_content.contains("wry"),
+            "wry dependency harus diinjeksi ke Cargo.toml"
+        );
 
         let _ = fs::remove_dir_all(temp_dir);
     }
