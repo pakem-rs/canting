@@ -201,7 +201,20 @@ APP_NAME=Pakem
 APP_ENV=local
 APP_DEBUG=true
 APP_URL=http://localhost:8000
+APP_TIMEZONE=Asia/Jakarta
+APP_LOCALE=id
 APP_KEY=pakem-super-secret-key-change-me-in-production
+
+# Authentication & Password Hashing
+# AUTH_TRI_LAYER=false (default): full standard Bcrypt
+# AUTH_TRI_LAYER=true: Tri-Layer Pakem (Sandi A-N + HMAC Pepper + Bcrypt)
+AUTH_TRI_LAYER=false
+AUTH_BCRYPT_COST=12
+
+# Mini Monitoring & Mini WAF (Aktif di fullstack; di production wajib login developer/admin)
+MONITOR_ENABLED=true
+WAF_MODE=monitor
+MONITOR_ROLES=developer,admin,superadmin
 
 # Logging
 LOG_LEVEL=info
@@ -238,15 +251,24 @@ BLADE_MINIFY_HTML=false
     );
     fs::write(base.join(".env.example"), &env_example).ok();
     let generated_app_key = crate::key_generator::generate_key_string("base64");
-    let env_actual = env_example.replace(
-        "APP_KEY=pakem-super-secret-key-change-me-in-production",
-        &format!("APP_KEY={}", generated_app_key),
-    );
+    let generated_jwt_secret = crate::key_generator::generate_key_string("hex");
+    let env_actual = env_example
+        .replace(
+            "APP_KEY=pakem-super-secret-key-change-me-in-production",
+            &format!("APP_KEY={}", generated_app_key),
+        )
+        .replace(
+            "JWT_SECRET=pakem-jwt-secret-key-change-me-in-production",
+            &format!("JWT_SECRET={}", generated_jwt_secret),
+        );
     fs::write(base.join(".env"), &env_actual).ok();
 
     if db_normalized == "sqlite" || db_normalized == "all" {
         fs::write(base.join("database.sqlite"), "").ok();
     }
+
+    // Best-effort buat symlink/junction public/storage -> storage/app/public
+    let _ = create_storage_link(base);
 
     // 4. src/lib.rs (Enables modular code & integration tests in tests/)
     let lib_rs = r#"pub mod app;
@@ -644,6 +666,73 @@ async fn api_v1_index(req: Request) -> PakemResult {
                 <div class="text-xs text-slate-400 mt-1">Debug Mode Active</div>
             </div>
         </div>
+
+        <!-- Mini System & WAF Monitor (Auto-hidden di production kecuali login Developer/Admin) -->
+        <div id="pakem-mini-monitor" style="display:none" class="mt-8 bg-slate-950/80 border border-slate-800 rounded-3xl p-6 backdrop-blur-md text-left">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-800/80 pb-4 mb-5">
+                <div class="flex items-center gap-2">
+                    <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Live Guard</span>
+                    <h2 class="text-lg font-bold text-white heading-font">System Health &amp; Mini WAF Monitor</h2>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <button id="w-waf-monitor" onclick="pakemSetWaf('monitor')" class="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700">Monitor</button>
+                    <button id="w-waf-block" onclick="pakemSetWaf('block')" class="px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-800 text-slate-200 hover:bg-red-900/60">Block (403)</button>
+                    <a href="/_pakem/monitor" class="px-3 py-1 rounded-lg bg-indigo-600/80 hover:bg-indigo-500 text-white font-semibold">Dashboard Lengkap →</a>
+                </div>
+            </div>
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+                <div class="bg-slate-900/70 border border-slate-800 rounded-2xl p-4">
+                    <div class="text-slate-400 text-xs uppercase">CPU Usage</div>
+                    <div id="w-cpu" class="text-xl font-bold text-white mt-1">-</div>
+                </div>
+                <div class="bg-slate-900/70 border border-slate-800 rounded-2xl p-4">
+                    <div class="text-slate-400 text-xs uppercase">System RAM</div>
+                    <div id="w-ram" class="text-xl font-bold text-white mt-1">-</div>
+                </div>
+                <div class="bg-slate-900/70 border border-slate-800 rounded-2xl p-4">
+                    <div class="text-slate-400 text-xs uppercase">App RSS</div>
+                    <div id="w-rss" class="text-xl font-bold text-emerald-400 mt-1">-</div>
+                </div>
+                <div class="bg-slate-900/70 border border-slate-800 rounded-2xl p-4">
+                    <div class="text-slate-400 text-xs uppercase">Mini WAF &amp; Integrity</div>
+                    <div id="w-waf" class="text-sm font-semibold text-amber-300 mt-1">-</div>
+                </div>
+            </div>
+            <div id="w-alerts" class="mt-4 text-xs text-slate-400"></div>
+        </div>
+        <script>
+        async function pakemLoadMonitor() {
+            try {
+                const res = await fetch('/_pakem/telemetry');
+                if (!res.ok) return;
+                const d = await res.json();
+                document.getElementById('pakem-mini-monitor').style.display = 'block';
+                document.getElementById('w-cpu').textContent = `${d.system.cpu_percent}%`;
+                document.getElementById('w-ram').textContent = `${d.system.ram_used_mb}/${d.system.ram_total_mb} MB (${d.system.ram_percent}%)`;
+                document.getElementById('w-rss').textContent = `${d.system.app_rss_mb} MB`;
+                document.getElementById('w-waf').textContent = `${d.waf.mode.toUpperCase()} · ${d.waf.total_threats} threats · Integrity: ${d.integrity.status}`;
+                const alerts = [];
+                if (d.waf.incidents.length) {
+                    const top = d.waf.incidents[0];
+                    alerts.push(`⚠️ Serangan terakhir: <b>${top.threat_type}</b> dari <code>${top.ip}</code> (${top.action}) <button onclick="pakemBlockIp('${top.ip}')" class="ml-2 px-2 py-0.5 rounded bg-red-800 text-white">Blokir IP</button>`);
+                }
+                if (d.integrity.findings.length) {
+                    alerts.push(`🛡️ Integrity: ${d.integrity.findings[0].reason}`);
+                }
+                document.getElementById('w-alerts').innerHTML = alerts.join(' &nbsp;|&nbsp; ') || '✅ Tidak ada ancaman atau file mencurigakan.';
+            } catch (_) {}
+        }
+        async function pakemSetWaf(mode) {
+            await fetch('/_pakem/waf/mode', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mode}) });
+            pakemLoadMonitor();
+        }
+        async function pakemBlockIp(ip) {
+            await fetch('/_pakem/waf/block-ip', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ip}) });
+            pakemLoadMonitor();
+        }
+        pakemLoadMonitor();
+        setInterval(pakemLoadMonitor, 5000);
+        </script>
 
         <!-- Dual Mode Lumen API Showcase -->
         <div class="mt-10 bg-slate-950/80 border border-slate-800 rounded-3xl p-6 md:p-8 backdrop-blur-md shadow-2xl text-left">
@@ -1149,6 +1238,7 @@ storage/cache/*
 !storage/cache/.gitkeep
 storage/app/public/uploads/*
 !storage/app/public/uploads/.gitkeep
+public/storage
 storage/app/private/*
 !storage/app/private/.gitkeep
 .pakem_tinker_history
@@ -1214,5 +1304,50 @@ networks:
 
     // 19. Universal AI Agent Context Scaffolding (AGENTS.md, .cursorrules, .github/copilot-instructions.md, CLAUDE.md)
     crate::ai_context::scaffold_ai_context(base, name).ok();
+}
+
+/// Membuat symlink/junction dari `public/storage` ke `storage/app/public`.
+pub fn create_storage_link(base: &Path) -> Result<bool, String> {
+    let target = base.join("storage").join("app").join("public");
+    let public_dir = base.join("public");
+    let link_path = public_dir.join("storage");
+
+    fs::create_dir_all(&target)
+        .map_err(|e| format!("Gagal membuat direktori {}: {}", target.display(), e))?;
+    fs::create_dir_all(&public_dir)
+        .map_err(|e| format!("Gagal membuat direktori {}: {}", public_dir.display(), e))?;
+
+    if link_path.exists() || fs::symlink_metadata(&link_path).is_ok() {
+        return Ok(false);
+    }
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("../storage/app/public", &link_path)
+            .map_err(|e| format!("Gagal membuat symlink {}: {}", link_path.display(), e))?;
+        return Ok(true);
+    }
+
+    #[cfg(windows)]
+    {
+        let abs_target = fs::canonicalize(&target).unwrap_or(target);
+        if std::os::windows::fs::symlink_dir(&abs_target, &link_path).is_ok() {
+            return Ok(true);
+        }
+        let status = std::process::Command::new("cmd")
+            .args([
+                "/C",
+                "mklink",
+                "/J",
+                &link_path.to_string_lossy(),
+                &abs_target.to_string_lossy(),
+            ])
+            .output()
+            .map_err(|e| format!("Gagal menjalankan mklink /J: {}", e))?;
+        if status.status.success() {
+            return Ok(true);
+        }
+        return Err(String::from_utf8_lossy(&status.stderr).trim().to_string());
+    }
 }
 

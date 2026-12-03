@@ -12,6 +12,7 @@ mod generator;
 mod key_generator;
 mod migrator;
 mod skeleton;
+mod switcher;
 mod tinker;
 mod upgrader;
 
@@ -83,6 +84,19 @@ enum Commands {
         /// Update only the Pakem framework package (-p pakem)
         #[arg(long)]
         pakem_only: bool,
+    },
+
+    /// Switch Pakem dependency mode between lightweight `api` and `fullstack`
+    #[command(name = "switch")]
+    Switch {
+        /// Target mode: `api` (ringan) or `fullstack` (lengkap)
+        mode: String,
+        /// Database driver for api mode: sqlite, postgres, mysql, mssql (auto-detected from .env if omitted)
+        #[arg(long)]
+        db: Option<String>,
+        /// Extra optional features (comma-separated, e.g. media,scheduler)
+        #[arg(long)]
+        extra: Option<String>,
     },
 
     // ─── Generators ──────────────────────────────────────────────────────────
@@ -195,6 +209,10 @@ enum Commands {
     },
 
     // ─── Security & Auditing ──────────────────────────────────────────────────
+    /// Create a symbolic link from "public/storage" to "storage/app/public"
+    #[command(name = "storage:link", alias = "storage-link")]
+    StorageLink,
+
     /// Run Pakem Shield to audit security, secrets, and environment configuration
     Audit,
 
@@ -384,6 +402,16 @@ enum Commands {
     #[command(name = "make:supervisor")]
     MakeSupervisor,
 
+    /// Generate VPS internal runner templates (systemd service, Nginx, deploy.sh, .env.production.example)
+    #[command(name = "deploy:init")]
+    DeployInit {
+        /// Project / service name (optional, defaults to Cargo.toml package name)
+        name: Option<String>,
+        /// Port to bind on localhost (default: 8000)
+        #[arg(short, long)]
+        port: Option<u16>,
+    },
+
     // ─── WebAssembly Plugins ──────────────────────────────────────────────────
     /// Generate a new WASM plugin starter crate in plugins/<name>
     #[command(name = "plugin:new")]
@@ -497,6 +525,12 @@ fn main() {
         Commands::Clean { purge } => {
             generator::cmd_clean(purge);
         }
+        Commands::Switch { mode, db, extra } => {
+            if let Err(e) = switcher::run_switch(&mode, db.as_deref(), extra.as_deref()) {
+                eprintln!("{} {}", "✖ [ERROR]".red().bold(), e);
+                std::process::exit(1);
+            }
+        }
         Commands::MakeController { name } => {
             generator::generate_controller(&name);
         }
@@ -544,6 +578,16 @@ fn main() {
             tokio::runtime::Runtime::new()
                 .expect("Failed to start Tokio runtime for queue worker")
                 .block_on(migrator::run_queue_worker_async(&queue));
+        }
+        Commands::StorageLink => {
+            match skeleton::create_storage_link(std::path::Path::new(".")) {
+                Ok(true) => println!("{} Link [public/storage] berhasil dihubungkan ke [storage/app/public].", "✅".green()),
+                Ok(false) => println!("{} Link [public/storage] sudah tersedia.", "ℹ️ ".cyan()),
+                Err(e) => {
+                    eprintln!("{} Gagal membuat symlink public/storage: {}", "✖ [ERROR]".red().bold(), e);
+                    std::process::exit(1);
+                }
+            }
         }
         Commands::Audit => {
             audit::run_audit();
@@ -682,6 +726,9 @@ fn main() {
         }
         Commands::MakeSupervisor => {
             generator::generate_supervisor();
+        }
+        Commands::DeployInit { name, port } => {
+            generator::generate_deploy_init(name, port);
         }
         Commands::PluginNew { name } => {
             generator::generate_plugin_new(&name);

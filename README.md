@@ -4,8 +4,8 @@
   <img src="https://raw.githubusercontent.com/pakem-rs/pakem/1.x/resources/images/logo.svg" alt="Pakem Framework Logo" width="120">
 </p>
 
-> **"Look like Laravel, Run at Rust Speed."**  
-> *The official Artisan-like command-line toolchain for Pakem Framework.*
+> **"Productivity · Performance · Safety · Simplicity"**  
+> *Alat sang pengrajin untuk mengekspresikan mahakarya perangkat lunak di Pakem Framework.*
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
 [![Rust 2024](https://img.shields.io/badge/Rust-2024_Edition-orange.svg)](https://www.rust-lang.org)
@@ -15,7 +15,7 @@
 
 ## 🌟 Tentang Canting CLI
 
-`canting` menghadirkan keajaiban pengalaman pengembang (*Developer Experience*) ala **Laravel Artisan** ke dalam dunia **Rust**. Dirancang untuk membangkitkan proyek, merancang boilerplate secara otomatis (*scaffolding*), mengeksekusi migrasi database, mengelola antrean latar belakang (*background queue*), hingga menjalankan audit keamanan proyek secara instan.
+`canting` adalah CLI toolchain resmi **Pakem Framework** — layaknya *canting* dalam seni batik, ia menjadi alat presisi pengembang untuk menorehkan struktur proyek, scaffolding MVC, migrasi multi-database, background queue, hingga audit keamanan dan template deployment VPS (`deploy:init`) secara instan di dunia **Rust**.
 
 ---
 

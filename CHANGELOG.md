@@ -6,6 +6,32 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.1.4] - 2026-12-03
+
+### 🎛️ `canting switch` (`api`/`fullstack`) & Mini Monitor Widget
+- **Command `canting switch <api|fullstack>`**: Menambahkan subcommand baru untuk berpindah dengan cepat antara mode `api` (ringan, binary kecil, compile cepat; otomatis mendeteksi `DB_CONNECTION` dari `.env` atau via `--db`/`--extra`) dan mode `fullstack` (baterai lengkap).
+- **Widget Mini Monitor di Skeleton**: Template `welcome.blade.rs` dan `.env.example` pada `canting new` kini menyertakan widget live **System Health & Mini WAF Monitor** (`/_pakem/monitor`) serta konfigurasi `MONITOR_ENABLED=true`, `WAF_MODE=monitor`, `MONITOR_ROLES=developer,admin,superadmin`.
+- **Dependensi**: Memperbarui `pakem` ke `1.2.4`.
+
+---
+
+## [1.1.3] - 2026-12-03
+
+### ⚙️ Sinkronisasi `.env`, Auto-Generate Key & `storage:link`
+- **Sinkronisasi `.env` & Auto-Generate Key**: `canting new` kini menyertakan `APP_TIMEZONE=Asia/Jakarta`, `APP_LOCALE=id`, `AUTH_TRI_LAYER=false` (default full Bcrypt), dan `AUTH_BCRYPT_COST=12`, serta otomatis men-generate `APP_KEY` dan `JWT_SECRET` acak di file `.env`.
+- **Command `canting storage:link`**: Menambahkan subcommand `canting storage:link` serta auto-linking best-effort `public/storage` -> `storage/app/public` saat membuat proyek baru (symlink Unix & symlink/NTFS junction Windows), sekaligus mengabaikan `public/storage` di `.gitignore`.
+- **Dependensi**: Memperbarui `pakem` ke `1.2.3`.
+
+---
+
+## [1.1.2] - 2026-12-03
+
+### 🚀 Scaffolding Deployment VPS (`deploy:init`) & Penyelarasan Filosofi PAKEM
+- Menambahkan subcommand `canting deploy:init [name] [--port 8000]` untuk menghasilkan template runner VPS internal (`deploy/<name>.service` systemd unit, `deploy/nginx.conf`, `deploy/deploy.sh`, dan `deploy/.env.production.example`).
+- Memperbarui dependensi `pakem` ke `1.2.2` serta menyelaraskan `README.md` dengan filosofi PAKEM (*Productivity · Performance · Safety · Simplicity*) dan identitas *Canting*.
+
+---
+
 ## [1.1.1] - 2026-12-01
 
 ### ⚡ Fase P6 — Pembaruan Template `make:model` & `make:crud` (ORM Native & Typed Columns)
