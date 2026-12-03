@@ -12,6 +12,7 @@ mod generator;
 mod key_generator;
 mod migrator;
 mod skeleton;
+mod switcher;
 mod tinker;
 mod upgrader;
 
@@ -83,6 +84,19 @@ enum Commands {
         /// Update only the Pakem framework package (-p pakem)
         #[arg(long)]
         pakem_only: bool,
+    },
+
+    /// Switch Pakem dependency mode between lightweight `api` and `fullstack`
+    #[command(name = "switch")]
+    Switch {
+        /// Target mode: `api` (ringan) or `fullstack` (lengkap)
+        mode: String,
+        /// Database driver for api mode: sqlite, postgres, mysql, mssql (auto-detected from .env if omitted)
+        #[arg(long)]
+        db: Option<String>,
+        /// Extra optional features (comma-separated, e.g. media,scheduler)
+        #[arg(long)]
+        extra: Option<String>,
     },
 
     // ─── Generators ──────────────────────────────────────────────────────────
@@ -510,6 +524,12 @@ fn main() {
         }
         Commands::Clean { purge } => {
             generator::cmd_clean(purge);
+        }
+        Commands::Switch { mode, db, extra } => {
+            if let Err(e) = switcher::run_switch(&mode, db.as_deref(), extra.as_deref()) {
+                eprintln!("{} {}", "✖ [ERROR]".red().bold(), e);
+                std::process::exit(1);
+            }
         }
         Commands::MakeController { name } => {
             generator::generate_controller(&name);

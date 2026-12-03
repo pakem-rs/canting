@@ -6,6 +6,15 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.1.4] - 2026-12-03
+
+### 🎛️ `canting switch` (`api`/`fullstack`) & Mini Monitor Widget
+- **Command `canting switch <api|fullstack>`**: Menambahkan subcommand baru untuk berpindah dengan cepat antara mode `api` (ringan, binary kecil, compile cepat; otomatis mendeteksi `DB_CONNECTION` dari `.env` atau via `--db`/`--extra`) dan mode `fullstack` (baterai lengkap).
+- **Widget Mini Monitor di Skeleton**: Template `welcome.blade.rs` dan `.env.example` pada `canting new` kini menyertakan widget live **System Health & Mini WAF Monitor** (`/_pakem/monitor`) serta konfigurasi `MONITOR_ENABLED=true`, `WAF_MODE=monitor`, `MONITOR_ROLES=developer,admin,superadmin`.
+- **Dependensi**: Memperbarui `pakem` ke `1.2.4`.
+
+---
+
 ## [1.1.3] - 2026-12-03
 
 ### ⚙️ Sinkronisasi `.env`, Auto-Generate Key & `storage:link`

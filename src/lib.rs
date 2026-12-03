@@ -6,5 +6,6 @@ pub mod generator;
 pub mod key_generator;
 pub mod migrator;
 pub mod skeleton;
+pub mod switcher;
 pub mod tinker;
 pub mod upgrader;
