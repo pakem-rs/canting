@@ -431,20 +431,20 @@ use crate::app::models::{lower}::{class};
 pub struct {class}Controller;
 
 impl {class}Controller {{
-    /// GET /{lower} — list all records (native pool + positional decode)
-    pub async fn index(req: Request) -> impl IntoResponse {{
-        let items = {class}::native(req.db())
-            .order_col({class}::ID.desc())
+    /// GET /{lower} — list all records (Eloquent-first)
+    pub async fn index(req: Request) -> PakemResult {{
+        let items = {class}::query(req.db())
+            .order_by("id", "DESC")
             .limit(50)
             .get()
-            .await
-            .unwrap_or_default();
+            .await?;
 
-        View::make("{lower}.index")
+        Ok(View::make("{lower}.index")
             .with("title", "{class}s")
             .with("items", items)
             .render(req)
             .await
+            .into_response())
     }}
 
     /// GET /{lower}/create — show create form
@@ -456,27 +456,33 @@ impl {class}Controller {{
     }}
 
     /// GET /{lower}/:id — show single record
-    pub async fn show(req: Request) -> impl IntoResponse {{
-        let id = req.id_or_fail().unwrap_or(0);
-        let item = {class}::find(req.db(), id).await.ok().flatten();
+    pub async fn show(req: Request) -> PakemResult {{
+        let id = req.id_or_fail()?;
+        let item = {class}::find(req.db(), id)
+            .await?
+            .or_404("{class} not found")?;
 
-        View::make("{lower}.show")
+        Ok(View::make("{lower}.show")
             .with("title", "{class} Detail")
             .with("item", item)
             .render(req)
             .await
+            .into_response())
     }}
 
     /// GET /{lower}/:id/edit — show edit form
-    pub async fn edit(req: Request) -> impl IntoResponse {{
-        let id = req.id_or_fail().unwrap_or(0);
-        let item = {class}::find(req.db(), id).await.ok().flatten();
+    pub async fn edit(req: Request) -> PakemResult {{
+        let id = req.id_or_fail()?;
+        let item = {class}::find(req.db(), id)
+            .await?
+            .or_404("{class} not found")?;
 
-        View::make("{lower}.edit")
+        Ok(View::make("{lower}.edit")
             .with("title", "Edit {class}")
             .with("item", item)
             .render(req)
             .await
+            .into_response())
     }}
 }}
 "#,
@@ -531,46 +537,52 @@ pub struct RegisterForm {
 
 impl AuthController {
     /// GET /login
-    pub async fn login(State(state): State<AppState>) -> Html<String> {
-        let mut ctx = Context::new();
-        ctx.insert("title", "Login");
-        Html(state.view.render("auth/login.blade.rs", &ctx))
+    pub async fn login(req: Request) -> impl IntoResponse {
+        View::make("auth.login")
+            .with("title", "Login")
+            .render(req)
+            .await
     }
 
     /// POST /login
     pub async fn login_post(
-        State(state): State<AppState>,
-        Form(form): Form<LoginForm>,
-    ) -> Html<String> {
+        req: Request,
+        Form(_form): Form<LoginForm>,
+    ) -> impl IntoResponse {
         // TODO: validate credentials, create session/JWT
-        let mut ctx = Context::new();
-        ctx.insert("title", "Login");
-        ctx.insert("error", "Invalid email or password.");
-        Html(state.view.render("auth/login.blade.rs", &ctx))
+        req.redirect("/login")
+            .with_error("Invalid email or password.")
+            .go(req)
+            .await
     }
 
     /// GET /register
-    pub async fn register(State(state): State<AppState>) -> Html<String> {
-        let mut ctx = Context::new();
-        ctx.insert("title", "Create Account");
-        Html(state.view.render("auth/register.blade.rs", &ctx))
+    pub async fn register(req: Request) -> impl IntoResponse {
+        View::make("auth.register")
+            .with("title", "Create Account")
+            .render(req)
+            .await
     }
 
     /// POST /register
     pub async fn register_post(
-        State(state): State<AppState>,
-        Form(form): Form<RegisterForm>,
-    ) -> Html<String> {
+        req: Request,
+        Form(_form): Form<RegisterForm>,
+    ) -> impl IntoResponse {
         // TODO: hash password, insert user, redirect
-        let mut ctx = Context::new();
-        ctx.insert("title", "Create Account");
-        Html(state.view.render("auth/register.blade.rs", &ctx))
+        req.redirect("/login")
+            .with_success("Account created.")
+            .go(req)
+            .await
     }
 
     /// GET /logout
-    pub async fn logout() -> Html<String> {
+    pub async fn logout(req: Request) -> impl IntoResponse {
         // TODO: destroy session/token
-        Html("<script>window.location='/'</script>".to_string())
+        req.redirect("/")
+            .with_success("Anda telah keluar.")
+            .go(req)
+            .await
     }
 }
 "#;
@@ -2670,11 +2682,21 @@ mod tests {
     }
 
     #[test]
-    fn test_p6_build_crud_controller_uses_unified_request_and_native_orm() {
+    fn test_p6_build_crud_controller_uses_unified_request_and_eloquent_error_handling() {
         let ctrl = build_crud_controller("product", "Product", &[]);
         assert!(ctrl.contains("req: Request"));
-        assert!(ctrl.contains("Product::native(req.db())"));
+        assert!(ctrl.contains("Product::query(req.db())"));
+        assert!(ctrl.contains("req.id_or_fail()?"));
+        assert!(ctrl.contains(".or_404(\"Product not found\")?"));
         assert!(ctrl.contains("View::make(\"product.index\")"));
         assert!(!ctrl.contains("State(state): State<AppState>"));
+        assert!(!ctrl.contains("unwrap_or_default()"));
+    }
+
+    #[test]
+    fn test_p6_build_blade_view_uses_consistent_dollar_free_syntax() {
+        let view = build_blade_view("Product", "index", "product", &[]);
+        assert!(!view.contains("{{ $"));
+        assert!(!view.contains("@foreach($"));
     }
 }

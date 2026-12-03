@@ -6,6 +6,17 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.2.0] - 2026-12-04
+
+### 🧹 Pembersihan CLI Cloner & Penyelarasan Generator
+- **Hapus `clone:laravel` & `clone:ci`**: Menghapus subcommand `clone:laravel` dan `clone:ci` dari CLI serta modul `cloner/mod.rs`, menyisakan `canting clone:db` dan `canting clone:api`.
+- **Penyelarasan `generate_auth()` & `build_crud_controller()`**:
+  - `generate_auth()` kini memakai `req: Request -> impl IntoResponse`, `View::make(...)`, dan `req.redirect(...).go(req).await` (bebas `State(state)`).
+  - `build_crud_controller()` kini memakai `PakemResult`, `Model::query(req.db())` (Eloquent-first), `req.id_or_fail()?`, dan `.or_404(...)?` tanpa menyembunyikan error database.
+- **Dependensi**: Memperbarui `pakem` ke `1.3.0`.
+
+---
+
 ## [1.1.4] - 2026-12-03
 
 ### 🎛️ `canting switch` (`api`/`fullstack`) & Mini Monitor Widget
