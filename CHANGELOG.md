@@ -6,6 +6,14 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.1.2] - 2026-12-03
+
+### 🚀 Scaffolding Deployment VPS (`deploy:init`) & Penyelarasan Filosofi PAKEM
+- Menambahkan subcommand `canting deploy:init [name] [--port 8000]` untuk menghasilkan template runner VPS internal (`deploy/<name>.service` systemd unit, `deploy/nginx.conf`, `deploy/deploy.sh`, dan `deploy/.env.production.example`).
+- Memperbarui dependensi `pakem` ke `1.2.2` serta menyelaraskan `README.md` dengan filosofi PAKEM (*Productivity · Performance · Safety · Simplicity*) dan identitas *Canting*.
+
+---
+
 ## [1.1.1] - 2026-12-01
 
 ### ⚡ Fase P6 — Pembaruan Template `make:model` & `make:crud` (ORM Native & Typed Columns)

@@ -384,6 +384,16 @@ enum Commands {
     #[command(name = "make:supervisor")]
     MakeSupervisor,
 
+    /// Generate VPS internal runner templates (systemd service, Nginx, deploy.sh, .env.production.example)
+    #[command(name = "deploy:init")]
+    DeployInit {
+        /// Project / service name (optional, defaults to Cargo.toml package name)
+        name: Option<String>,
+        /// Port to bind on localhost (default: 8000)
+        #[arg(short, long)]
+        port: Option<u16>,
+    },
+
     // ─── WebAssembly Plugins ──────────────────────────────────────────────────
     /// Generate a new WASM plugin starter crate in plugins/<name>
     #[command(name = "plugin:new")]
@@ -682,6 +692,9 @@ fn main() {
         }
         Commands::MakeSupervisor => {
             generator::generate_supervisor();
+        }
+        Commands::DeployInit { name, port } => {
+            generator::generate_deploy_init(name, port);
         }
         Commands::PluginNew { name } => {
             generator::generate_plugin_new(&name);

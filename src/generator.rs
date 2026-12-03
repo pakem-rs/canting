@@ -899,6 +899,104 @@ priority=999
     ));
 }
 
+pub fn generate_deploy_init(name: Option<String>, port: Option<u16>) {
+    let project_name = name.unwrap_or_else(get_project_name);
+    let safe_name = project_name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .collect::<String>();
+    let app_port = port.unwrap_or(8000);
+
+    fs::create_dir_all("deploy").ok();
+
+    let systemd_unit = format!(
+        r#"[Unit]
+Description=Pakem App ({name})
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+WorkingDirectory=/var/www/{name}
+EnvironmentFile=/var/www/{name}/.env
+ExecStart=/var/www/{name}/target/release/{bin_name}
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
+"#,
+        name = safe_name,
+        bin_name = project_name
+    );
+
+    let nginx_conf = format!(
+        r#"server {{
+    listen 80;
+    server_name {name}.local;
+
+    location / {{
+        proxy_pass http://127.0.0.1:{port};
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }}
+}}
+"#,
+        name = safe_name,
+        port = app_port
+    );
+
+    let deploy_sh = format!(
+        r#"#!/usr/bin/env bash
+set -euo pipefail
+
+echo "Building {name} (--release)..."
+cargo build --release
+
+echo "Restarting systemd service {name}..."
+sudo systemctl restart {name}
+sudo systemctl status {name} --no-pager
+"#,
+        name = safe_name
+    );
+
+    let env_prod = format!(
+        r#"APP_NAME={name}
+APP_ENV=production
+APP_URL=http://127.0.0.1:{port}
+PORT={port}
+APP_KEY=change-this-to-32-char-random-secret
+AUTH_FALLBACK_KEYS=
+DB_MAX_CONNECTIONS=20
+DB_MIN_CONNECTIONS=2
+DATABASE_URL=postgres://user:pass@127.0.0.1:5432/{name}
+"#,
+        name = safe_name,
+        port = app_port
+    );
+
+    let service_path = format!("deploy/{}.service", safe_name);
+    fs::write(&service_path, systemd_unit).ok();
+    fs::write("deploy/nginx.conf", nginx_conf).ok();
+    fs::write("deploy/deploy.sh", deploy_sh).ok();
+    fs::write("deploy/.env.production.example", env_prod).ok();
+
+    print_success(&format!("VPS systemd unit: {}", service_path));
+    print_success("VPS Nginx config: deploy/nginx.conf");
+    print_success("VPS deploy script: deploy/deploy.sh");
+    print_success("Production env template: deploy/.env.production.example");
+    print_hint(&format!(
+        "Salin {} ke /etc/systemd/system/ lalu jalankan: sudo systemctl enable --now {}",
+        service_path, safe_name
+    ));
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 //  UTIL
 // ─────────────────────────────────────────────────────────────────────────────
