@@ -195,6 +195,10 @@ enum Commands {
     },
 
     // ─── Security & Auditing ──────────────────────────────────────────────────
+    /// Create a symbolic link from "public/storage" to "storage/app/public"
+    #[command(name = "storage:link", alias = "storage-link")]
+    StorageLink,
+
     /// Run Pakem Shield to audit security, secrets, and environment configuration
     Audit,
 
@@ -554,6 +558,16 @@ fn main() {
             tokio::runtime::Runtime::new()
                 .expect("Failed to start Tokio runtime for queue worker")
                 .block_on(migrator::run_queue_worker_async(&queue));
+        }
+        Commands::StorageLink => {
+            match skeleton::create_storage_link(std::path::Path::new(".")) {
+                Ok(true) => println!("{} Link [public/storage] berhasil dihubungkan ke [storage/app/public].", "✅".green()),
+                Ok(false) => println!("{} Link [public/storage] sudah tersedia.", "ℹ️ ".cyan()),
+                Err(e) => {
+                    eprintln!("{} Gagal membuat symlink public/storage: {}", "✖ [ERROR]".red().bold(), e);
+                    std::process::exit(1);
+                }
+            }
         }
         Commands::Audit => {
             audit::run_audit();

@@ -201,7 +201,15 @@ APP_NAME=Pakem
 APP_ENV=local
 APP_DEBUG=true
 APP_URL=http://localhost:8000
+APP_TIMEZONE=Asia/Jakarta
+APP_LOCALE=id
 APP_KEY=pakem-super-secret-key-change-me-in-production
+
+# Authentication & Password Hashing
+# AUTH_TRI_LAYER=false (default): full standard Bcrypt
+# AUTH_TRI_LAYER=true: Tri-Layer Pakem (Sandi A-N + HMAC Pepper + Bcrypt)
+AUTH_TRI_LAYER=false
+AUTH_BCRYPT_COST=12
 
 # Logging
 LOG_LEVEL=info
@@ -238,15 +246,24 @@ BLADE_MINIFY_HTML=false
     );
     fs::write(base.join(".env.example"), &env_example).ok();
     let generated_app_key = crate::key_generator::generate_key_string("base64");
-    let env_actual = env_example.replace(
-        "APP_KEY=pakem-super-secret-key-change-me-in-production",
-        &format!("APP_KEY={}", generated_app_key),
-    );
+    let generated_jwt_secret = crate::key_generator::generate_key_string("hex");
+    let env_actual = env_example
+        .replace(
+            "APP_KEY=pakem-super-secret-key-change-me-in-production",
+            &format!("APP_KEY={}", generated_app_key),
+        )
+        .replace(
+            "JWT_SECRET=pakem-jwt-secret-key-change-me-in-production",
+            &format!("JWT_SECRET={}", generated_jwt_secret),
+        );
     fs::write(base.join(".env"), &env_actual).ok();
 
     if db_normalized == "sqlite" || db_normalized == "all" {
         fs::write(base.join("database.sqlite"), "").ok();
     }
+
+    // Best-effort buat symlink/junction public/storage -> storage/app/public
+    let _ = create_storage_link(base);
 
     // 4. src/lib.rs (Enables modular code & integration tests in tests/)
     let lib_rs = r#"pub mod app;
@@ -1149,6 +1166,7 @@ storage/cache/*
 !storage/cache/.gitkeep
 storage/app/public/uploads/*
 !storage/app/public/uploads/.gitkeep
+public/storage
 storage/app/private/*
 !storage/app/private/.gitkeep
 .pakem_tinker_history
@@ -1214,5 +1232,50 @@ networks:
 
     // 19. Universal AI Agent Context Scaffolding (AGENTS.md, .cursorrules, .github/copilot-instructions.md, CLAUDE.md)
     crate::ai_context::scaffold_ai_context(base, name).ok();
+}
+
+/// Membuat symlink/junction dari `public/storage` ke `storage/app/public`.
+pub fn create_storage_link(base: &Path) -> Result<bool, String> {
+    let target = base.join("storage").join("app").join("public");
+    let public_dir = base.join("public");
+    let link_path = public_dir.join("storage");
+
+    fs::create_dir_all(&target)
+        .map_err(|e| format!("Gagal membuat direktori {}: {}", target.display(), e))?;
+    fs::create_dir_all(&public_dir)
+        .map_err(|e| format!("Gagal membuat direktori {}: {}", public_dir.display(), e))?;
+
+    if link_path.exists() || fs::symlink_metadata(&link_path).is_ok() {
+        return Ok(false);
+    }
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("../storage/app/public", &link_path)
+            .map_err(|e| format!("Gagal membuat symlink {}: {}", link_path.display(), e))?;
+        return Ok(true);
+    }
+
+    #[cfg(windows)]
+    {
+        let abs_target = fs::canonicalize(&target).unwrap_or(target);
+        if std::os::windows::fs::symlink_dir(&abs_target, &link_path).is_ok() {
+            return Ok(true);
+        }
+        let status = std::process::Command::new("cmd")
+            .args([
+                "/C",
+                "mklink",
+                "/J",
+                &link_path.to_string_lossy(),
+                &abs_target.to_string_lossy(),
+            ])
+            .output()
+            .map_err(|e| format!("Gagal menjalankan mklink /J: {}", e))?;
+        if status.status.success() {
+            return Ok(true);
+        }
+        return Err(String::from_utf8_lossy(&status.stderr).trim().to_string());
+    }
 }
 
