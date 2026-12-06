@@ -177,7 +177,7 @@ canting upgrade
 | `canting audit` | Pengecekan audit keamanan konfigurasi |
 | `canting key:generate` | Menghasilkan `APP_KEY` 256-bit & opsi `--jwt` |
 | `canting aurora:install` | Memasang starter kit **Pakem Aurora** |
-| `canting clone:laravel\|ci\|api\|db` | Polyglot cloner dari Laravel, CI, OpenAPI, atau DB live |
+| `canting clone:api\|db` | Polyglot cloner dari kontrak OpenAPI/Swagger atau skema DB live |
 | `canting tinker` | REPL interaktif untuk model & query database |
 | `canting clean` | Membersihkan cache build target yang membengkak |
 | `canting update` | Memperbarui dependensi proyek (`--pakem-only`, `--dry-run`) |
