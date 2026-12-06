@@ -18,7 +18,7 @@ impl CodeGenerator {
         code.push_str(" — Hasil kloning skema database tabel `");
         code.push_str(&table.name);
         code.push_str("`\n");
-        code.push_str("#[derive(Debug, Serialize, Deserialize, FromRow, Clone, Default, PakemModel)]\n");
+        code.push_str("#[derive(Debug, Serialize, Deserialize, Clone, Default, PakemModel)]\n");
         code.push_str(&format!("#[table(\"{}\")]\n", table.name));
         code.push_str(&format!("pub struct {} {{\n", table.model_name));
 

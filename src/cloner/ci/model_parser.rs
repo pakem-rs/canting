@@ -113,7 +113,7 @@ impl CiModelParser {
         code.push_str("use pakem::prelude::*;\n\n");
 
         code.push_str(&format!("/// Model {} hasil kloning otomatis dari CodeIgniter ({})\n", clean_name, model.class_name));
-        code.push_str("#[derive(Debug, Serialize, Deserialize, FromRow, Clone, Default, PakemModel)]\n");
+        code.push_str("#[derive(Debug, Serialize, Deserialize, Clone, Default, PakemModel)]\n");
         code.push_str(&format!("#[table(\"{}\")]\n", model.table_name));
         code.push_str(&format!("pub struct {} {{\n", clean_name));
 

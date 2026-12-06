@@ -297,7 +297,6 @@ pub fn build_model_code(class: &str, table: &str) -> String {
     format!(
         r#"use pakem::prelude::*;
 use serde::{{Serialize, Deserialize}};
-use sqlx::FromRow;
 
 // =========================================================================
 //  {class} MODEL (Pakem ORM — Native Pool + Typed Columns)
@@ -310,7 +309,7 @@ use sqlx::FromRow;
 //       .get()
 //       .await?;
 
-#[derive(Debug, Serialize, Deserialize, FromRow, Clone, Default, PakemModel)]
+#[derive(Debug, Serialize, Deserialize, Clone, Default, PakemModel)]
 #[pakem(table = "{table}", naming = "snake_plural")]
 pub struct {class} {{
     pub id: i64,

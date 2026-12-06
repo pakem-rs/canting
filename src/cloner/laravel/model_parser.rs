@@ -213,7 +213,7 @@ impl LaravelModelParser {
         code.push_str("use pakem::prelude::*;\n\n");
 
         code.push_str("/// Model hasil kloning otomatis dari Laravel Eloquent\n");
-        code.push_str("#[derive(Debug, Serialize, Deserialize, FromRow, Clone, Default, PakemModel)]\n");
+        code.push_str("#[derive(Debug, Serialize, Deserialize, Clone, Default, PakemModel)]\n");
         code.push_str(&format!("#[table(\"{}\")]\n", model.table_name));
         code.push_str(&format!("pub struct {} {{\n", model.class_name));
 

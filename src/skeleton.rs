@@ -1037,14 +1037,13 @@ impl HasFactory<UserFactory> for User {
 
     let user_model = r#"#![allow(dead_code)]
 use serde::{Serialize, Deserialize};
-use sqlx::FromRow;
 use pakem::prelude::*;
 
 //                            USER MODEL
 // Di Laravel, ini adalah class Eloquent (`User extends Model`).
 // Cukup tambahkan `#[derive(PakemModel)]` untuk mendapatkan fungsi CRUD otomatis:
 // `User::find(id)`, `User::all()`, dll.
-#[derive(Debug, Serialize, Deserialize, FromRow, Clone, Default, PakemModel)]
+#[derive(Debug, Serialize, Deserialize, Clone, Default, PakemModel)]
 #[table("users")]
 pub struct User {
     pub id: i64,

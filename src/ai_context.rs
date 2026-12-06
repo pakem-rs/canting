@@ -85,7 +85,7 @@ Dokumen ini adalah pedoman mutlak (**Rules & Standards**) bagi seluruh AI Agent 
 1. **Macro Derivation**:
    Setiap entitas model **WAJIB** menambahkan derive:
    ```rust
-   #[derive(Debug, Serialize, Deserialize, FromRow, Clone, Default, PakemModel)]
+   #[derive(Debug, Serialize, Deserialize, Clone, Default, PakemModel)]
    #[table("products")]
    pub struct Product {{
        pub id: i64,
@@ -167,7 +167,7 @@ CREATE TABLE IF NOT EXISTS products (
 ```rust
 use pakem::prelude::*;
 
-#[derive(Debug, Serialize, Deserialize, FromRow, Clone, Default, PakemModel)]
+#[derive(Debug, Serialize, Deserialize, Clone, Default, PakemModel)]
 #[table("products")]
 pub struct Product {{
     pub id: i64,
@@ -364,7 +364,7 @@ pub fn generate_cursorrules(app_name: &str) -> String {
   - Use helpers: `req.ok(data)`, `req.created_with(data, msg)`, `req.paginate(paginator)`, `req.not_found(msg)`.
 
 ## Model & ORM Rules
-- Entities MUST derive: `#[derive(Debug, Serialize, Deserialize, FromRow, Clone, Default, PakemModel)]`.
+- Entities MUST derive: `#[derive(Debug, Serialize, Deserialize, Clone, Default, PakemModel)]`.
 - Entities MUST specify table: `#[table("table_name")]`.
 - Always use the fluent query builder: `Model::query(req.db()).where_eq("col", val).get().await?`.
 - Relationships: `has_many!(Child, "parent_id");`, `belongs_to!(Parent, "parent_id");`.
@@ -405,7 +405,7 @@ You are an expert Pakem Framework developer. Pakem is an enterprise Rust web fra
    - Return API responses with `req.ok(data)`, `req.paginate(paginator)`, or `req.created_with(data, msg)`.
 
 2. **Models & Database**:
-   - Must derive `PakemModel`: `#[derive(Debug, Serialize, Deserialize, FromRow, Clone, Default, PakemModel)]`.
+   - Must derive `PakemModel`: `#[derive(Debug, Serialize, Deserialize, Clone, Default, PakemModel)]`.
    - Fluent queries: `User::query(req.db()).where_eq("is_active", true).get().await?`.
    - Relationship macros: `has_many!(Post, "user_id")` and `belongs_to!(User, "user_id")`.
 
