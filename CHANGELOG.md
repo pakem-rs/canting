@@ -6,6 +6,14 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.3.1] - 2026-12-09
+
+### ⚡ Dukungan `canting switch lite` & Sinkronisasi `pakem` `1.5.1`
+- **`canting switch lite` (`src/switcher.rs`)**: Menambahkan mode `PakemMode::Lite` untuk beralih ke preset minimal `pakem` (`default-features = false, features = ["lite"]`).
+- **Dependensi**: Memperbarui `pakem` ke `1.5.1`.
+
+---
+
 ## [1.3.0] - 2026-12-09
 
 ### ✨ Sinkronisasi Versi Terbaru `pakem` (`--latest`) & `canting upgrade`
