@@ -6,6 +6,18 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.3.0] - 2026-12-09
+
+### ✨ Sinkronisasi Versi Terbaru `pakem` (`--latest`) & `canting upgrade`
+- **`canting update --latest` (`src/main.rs`, `src/upgrader.rs`)**:
+  - Menambahkan flag `--latest` pada `canting update` untuk memeriksa `max_version` terbaru `pakem` di `crates.io` dan memperbarui entri `pakem` di `Cargo.toml` proyek lokal secara otomatis (mendukung format string maupun inline table serta mode `--dry-run`).
+- **`canting upgrade`**:
+  - Otomatis menyinkronkan `Cargo.toml` proyek Pakem lokal ke rilis `pakem` terbaru saat dijalankan di dalam folder proyek.
+- **Pengujian**: Menambahkan unit test `test_sync_pakem_version_simple_and_table`.
+- **Dependensi**: Memperbarui `pakem` ke `1.5.0`.
+
+---
+
 ## [1.2.0] - 2026-12-04
 
 ### 🧹 Pembersihan CLI Cloner & Penyelarasan Generator
