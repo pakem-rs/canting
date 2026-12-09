@@ -84,6 +84,9 @@ enum Commands {
         /// Update only the Pakem framework package (-p pakem)
         #[arg(long)]
         pakem_only: bool,
+        /// Check crates.io and bump `pakem` version in Cargo.toml to the latest release
+        #[arg(long)]
+        latest: bool,
     },
 
     /// Switch Pakem dependency mode between lightweight `api` and `fullstack`
@@ -676,8 +679,9 @@ fn main() {
             package,
             dry_run,
             pakem_only,
+            latest,
         } => {
-            upgrader::run_update(package, dry_run, pakem_only);
+            upgrader::run_update_with_options(package, dry_run, pakem_only, latest);
         }
     }
 }

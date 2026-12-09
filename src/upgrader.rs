@@ -250,8 +250,8 @@ pub fn run_upgrade(cli_only: bool, project_only: bool, local_path: Option<String
     if !cli_only {
         if in_project {
             println!();
-            println!("{} Menyinkronkan dependensi proyek Pakem lokal...", "▸".bright_cyan().bold());
-            run_update(None, false, true);
+            println!("{} Menyinkronkan dependensi & Cargo.toml proyek Pakem lokal...", "▸".bright_cyan().bold());
+            run_update_with_options(None, false, true, true);
         } else if project_only {
             println!("\n{} Tidak ditemukan berkas Cargo.toml proyek Pakem di direktori aktif.", "ℹ [INFO]".blue());
         }
@@ -262,12 +262,136 @@ pub fn run_upgrade(cli_only: bool, project_only: bool, local_path: Option<String
     println!("✨ Proses selesai. Menenun mahakarya perangkat lunak berkecepatan Rust! 🦀");
 }
 
+/// Mengambil versi terbaru crate dari API crates.io (`max_version`).
+pub fn fetch_latest_crates_io_version(crate_name: &str) -> Result<String, String> {
+    let url = format!("https://crates.io/api/v1/crates/{}", crate_name);
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .user_agent("canting-cli (https://pakem.my.id)")
+        .build()
+        .map_err(|e| format!("Gagal membuat HTTP client: {}", e))?;
+
+    let resp = client
+        .get(&url)
+        .send()
+        .map_err(|e| format!("Gagal menghubungi crates.io: {}", e))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("crates.io mengembalikan status {}", resp.status()));
+    }
+
+    let json: serde_json::Value = resp
+        .json()
+        .map_err(|e| format!("Gagal parsing respons crates.io: {}", e))?;
+
+    json["crate"]["max_version"]
+        .as_str()
+        .or_else(|| json["crate"]["newest_version"].as_str())
+        .map(|s| s.to_string())
+        .ok_or_else(|| format!("Versi terbaru '{}' tidak ditemukan di respons crates.io.", crate_name))
+}
+
+/// Memperbarui versi dependensi `pakem` di konten `Cargo.toml` jika belum sama dengan `latest_version`.
+/// Mengembalikan `Ok(Some((old_version, updated_toml)))` jika ada perubahan, atau `Ok(None)` jika sudah mutakhir.
+pub fn sync_pakem_version_in_cargo_toml(
+    cargo_toml: &str,
+    latest_version: &str,
+) -> Result<Option<(String, String)>, String> {
+    let re_line = regex::Regex::new(r#"(?m)^pakem\s*=\s*(.+)$"#).expect("valid pakem dep regex");
+    let caps = re_line
+        .captures(cargo_toml)
+        .ok_or_else(|| "Dependensi `pakem = ...` tidak ditemukan di Cargo.toml.".to_string())?;
+
+    let rhs = caps[1].trim();
+    if rhs.starts_with('"') {
+        let old = rhs.trim_matches('"').to_string();
+        if old == latest_version {
+            return Ok(None);
+        }
+        let new_line = format!("pakem = \"{}\"", latest_version);
+        let updated = re_line.replace(cargo_toml, new_line.as_str()).to_string();
+        return Ok(Some((old, updated)));
+    }
+
+    let re_ver = regex::Regex::new(r#"version\s*=\s*"([^"]+)""#).expect("valid version regex");
+    if let Some(ver_caps) = re_ver.captures(rhs) {
+        let old = ver_caps[1].to_string();
+        if old == latest_version {
+            return Ok(None);
+        }
+        let new_rhs = re_ver
+            .replace(rhs, format!("version = \"{}\"", latest_version).as_str())
+            .to_string();
+        let new_line = format!("pakem = {}", new_rhs);
+        let updated = re_line.replace(cargo_toml, new_line.as_str()).to_string();
+        return Ok(Some((old, updated)));
+    }
+
+    Err("Format dependensi `pakem` di Cargo.toml tidak memiliki field `version`.".to_string())
+}
+
 /// Eksekusi perintah: canting update (layaknya `composer update` untuk dependensi proyek)
+#[allow(dead_code)]
 pub fn run_update(package: Option<String>, dry_run: bool, pakem_only: bool) {
+    run_update_with_options(package, dry_run, pakem_only, false);
+}
+
+/// Eksekusi `canting update` dengan opsi `--latest` untuk menyinkronkan versi `pakem` di `Cargo.toml`.
+pub fn run_update_with_options(
+    package: Option<String>,
+    dry_run: bool,
+    pakem_only: bool,
+    latest: bool,
+) {
     let cargo_path = Path::new("Cargo.toml");
     if !cargo_path.exists() {
         println!("{} Tidak ditemukan Cargo.toml di direktori aktif.", "✖ [ERROR]".red().bold());
         return;
+    }
+
+    if latest && (package.is_none() || package.as_deref() == Some("pakem")) {
+        println!("{} Mengecek versi terbaru `pakem` di crates.io...", "▸".cyan().bold());
+        match fetch_latest_crates_io_version("pakem") {
+            Ok(latest_ver) => {
+                if let Ok(toml_content) = fs::read_to_string(cargo_path) {
+                    match sync_pakem_version_in_cargo_toml(&toml_content, &latest_ver) {
+                        Ok(Some((old_ver, updated_toml))) => {
+                            if dry_run {
+                                println!(
+                                    "  {} [Dry-Run] Cargo.toml akan diperbarui: pakem {} → {}",
+                                    "ℹ".blue(),
+                                    old_ver,
+                                    latest_ver.bright_green().bold()
+                                );
+                            } else if let Err(e) = fs::write(cargo_path, updated_toml) {
+                                println!("  {} Gagal menulis Cargo.toml: {}", "✖ [ERROR]".red().bold(), e);
+                            } else {
+                                println!(
+                                    "  {} Cargo.toml diperbarui: pakem {} → {}",
+                                    "✔".bright_green().bold(),
+                                    old_ver.dimmed(),
+                                    latest_ver.bright_green().bold()
+                                );
+                            }
+                        }
+                        Ok(None) => {
+                            println!(
+                                "  {} Cargo.toml sudah menggunakan pakem versi terbaru ({}).",
+                                "✔".bright_green().bold(),
+                                latest_ver
+                            );
+                        }
+                        Err(e) => {
+                            println!("  {} {}", "⚠ [WARN]".yellow(), e);
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                println!("  {} Gagal cek versi terbaru di crates.io: {}", "⚠ [WARN]".yellow(), e);
+            }
+        }
+        println!();
     }
 
     let project_name = read_project_name(cargo_path).unwrap_or_else(|| "pakem-project".to_string());
@@ -392,5 +516,26 @@ pub fn cleanup_old_binary() {
                 let _ = fs::remove_file(&old_exe);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_sync_pakem_version_simple_and_table() {
+        let simple = "[dependencies]\npakem = \"1.2.4\"\ntokio = \"1\"\n";
+        let res = sync_pakem_version_in_cargo_toml(simple, "1.3.0").unwrap().unwrap();
+        assert_eq!(res.0, "1.2.4");
+        assert!(res.1.contains("pakem = \"1.3.0\""));
+
+        let same = sync_pakem_version_in_cargo_toml(&res.1, "1.3.0").unwrap();
+        assert!(same.is_none());
+
+        let table = "[dependencies]\npakem = { version = \"1.2.4\", default-features = false, features = [\"api\", \"sqlite\"] }\n";
+        let res2 = sync_pakem_version_in_cargo_toml(table, "1.3.0").unwrap().unwrap();
+        assert_eq!(res2.0, "1.2.4");
+        assert!(res2.1.contains("pakem = { version = \"1.3.0\", default-features = false, features = [\"api\", \"sqlite\"] }"));
     }
 }

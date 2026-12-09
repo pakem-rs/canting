@@ -5,6 +5,7 @@ use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PakemMode {
+    Lite,
     Api,
     Fullstack,
 }
@@ -12,10 +13,11 @@ pub enum PakemMode {
 impl PakemMode {
     pub fn parse(raw: &str) -> Result<Self, String> {
         match raw.trim().to_ascii_lowercase().as_str() {
-            "api" | "minimal" | "lite" => Ok(Self::Api),
+            "lite" => Ok(Self::Lite),
+            "api" | "minimal" => Ok(Self::Api),
             "fullstack" | "full" | "default" => Ok(Self::Fullstack),
             other => Err(format!(
-                "Mode '{}' tidak dikenali. Gunakan 'api' atau 'fullstack'.",
+                "Mode '{}' tidak dikenali. Gunakan 'lite', 'api', atau 'fullstack'.",
                 other
             )),
         }
@@ -75,6 +77,24 @@ pub fn rewrite_cargo_toml_mode(
     let local_path = re_path.captures(rhs).map(|c| c[1].to_string());
 
     let new_line = match mode {
+        PakemMode::Lite => {
+            let mut feats = vec!["lite".to_string()];
+            for ext in extra_features {
+                let clean = ext.trim().to_string();
+                if !clean.is_empty() && !feats.contains(&clean) {
+                    feats.push(clean);
+                }
+            }
+            let feats_quoted: Vec<String> = feats.into_iter().map(|f| format!("\"{}\"", f)).collect();
+            let mut parts = Vec::new();
+            if let Some(p) = &local_path {
+                parts.push(format!("path = \"{}\"", p));
+            }
+            parts.push(format!("version = \"{}\"", version));
+            parts.push("default-features = false".to_string());
+            parts.push(format!("features = [{}]", feats_quoted.join(", ")));
+            format!("pakem = {{ {} }}", parts.join(", "))
+        }
         PakemMode::Api => {
             let mut feats = vec!["api".to_string(), normalize_db_feature(db_feature).to_string()];
             for ext in extra_features {
@@ -152,6 +172,7 @@ pub fn run_switch(mode_raw: &str, db: Option<&str>, extra: Option<&str>) -> Resu
         .map_err(|e| format!("Gagal menulis Cargo.toml: {}", e))?;
 
     let mode_label = match mode {
+        PakemMode::Lite => "Lite (minimal core Axum + Tokio)",
         PakemMode::Api => "API (ringan, binary kecil, compile cepat)",
         PakemMode::Fullstack => "Fullstack (baterai lengkap)",
     };
