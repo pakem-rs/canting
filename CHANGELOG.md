@@ -6,6 +6,16 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.3.2] - 2026-12-11
+
+### ✨ Pemetaan Tipe `clone:db` & `CodeGenerator` Model Bertipe (Phase 8)
+- **`map_sql_type_to_rust` (`src/cloner/introspector.rs`)**:
+  - Memetakan `BIGINT UNSIGNED` → `u64`, `INT UNSIGNED` → `u32`, `TINYINT(1)`/`BOOLEAN`/`BIT` → `bool`, `DECIMAL`/`NUMERIC`/`MONEY` → `Decimal`, `DATE` → `NaiveDate`, `DATETIME`/`TIMESTAMP` → `NaiveDateTime`, `TIMESTAMPTZ`/`DATETIMEOFFSET` → `DateTime<Utc>`, `TIME` → `String`, `JSON`/`JSONB` → `serde_json::Value`, `BLOB`/`BYTEA`/`VARBINARY`/`IMAGE` → `Vec<u8>`.
+- **`CodeGenerator::generate_model` (`src/cloner/codegen.rs`)**:
+  - Menambahkan `#[primary_key]`, `#[pakem(lazy)]` untuk kolom `Vec<u8>`, serta import `chrono::{DateTime, NaiveDate, NaiveDateTime, Utc}` otomatis.
+
+---
+
 ## [1.3.1] - 2026-12-09
 
 ### ⚡ Dukungan `canting switch lite` & Sinkronisasi `pakem` `1.5.1`

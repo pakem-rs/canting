@@ -324,20 +324,31 @@ impl Introspector {
 /// Memetakan tipe SQL mentah menjadi tipe data Rust idiomatik
 pub fn map_sql_type_to_rust(sql_type: &str, is_nullable: bool) -> String {
     let lower = sql_type.to_lowercase();
+    let is_unsigned = lower.contains("unsigned");
     let base_type = if lower.contains("bigint") || lower.contains("int8") || lower.contains("bigserial") {
-        "i64"
-    } else if lower.contains("tinyint(1)") || lower.contains("bool") || lower.contains("boolean") {
+        if is_unsigned { "u64" } else { "i64" }
+    } else if lower.contains("tinyint(1)") || lower.contains("bool") || lower.contains("boolean") || lower == "bit" {
         "bool"
     } else if lower.contains("tinyint") || lower.contains("int2") || lower.contains("smallint") {
-        "i16"
+        if is_unsigned { "u16" } else { "i16" }
     } else if lower.contains("int") || lower.contains("serial") || lower.contains("integer") {
-        "i64" // Standar default primary key id di Pakem & Laravel
-    } else if lower.contains("decimal") || lower.contains("numeric") || lower.contains("float") || lower.contains("double") || lower.contains("real") {
+        if is_unsigned { "u32" } else { "i32" }
+    } else if lower.contains("decimal") || lower.contains("numeric") || lower.contains("money") {
+        "Decimal"
+    } else if lower.contains("float") || lower.contains("double") || lower.contains("real") {
         "f64"
+    } else if lower.contains("timestamptz") || lower.contains("datetimeoffset") {
+        "DateTime<Utc>"
+    } else if lower.contains("datetime") || lower.contains("timestamp") {
+        "NaiveDateTime"
+    } else if lower == "date" || lower.starts_with("date(") {
+        "NaiveDate"
     } else if lower.contains("json") {
         "serde_json::Value"
+    } else if lower.contains("blob") || lower.contains("bytea") || lower.contains("varbinary") || lower == "image" {
+        "Vec<u8>"
     } else {
-        // varchar, text, char, enum, uuid, datetime, timestamp
+        // varchar, text, char, enum, set, time (> 24h aman sebagai String)
         "String"
     };
 

@@ -9,9 +9,16 @@ impl CodeGenerator {
     pub fn generate_model(table: &TableSchema) -> String {
         let mut code = String::new();
 
+        let needs_chrono = table.columns.iter().any(|c| {
+            c.rust_type.contains("NaiveDate")
+                || c.rust_type.contains("NaiveDateTime")
+                || c.rust_type.contains("DateTime<Utc>")
+        });
         code.push_str("use pakem::prelude::*;\n");
-        code.push_str("use serde::{Deserialize, Serialize};\n");
-        code.push_str("use sqlx::FromRow;\n\n");
+        if needs_chrono {
+            code.push_str("use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};\n");
+        }
+        code.push_str("use serde::{Deserialize, Serialize};\n\n");
 
         code.push_str("/// Model ");
         code.push_str(&table.model_name);
@@ -23,6 +30,12 @@ impl CodeGenerator {
         code.push_str(&format!("pub struct {} {{\n", table.model_name));
 
         for col in &table.columns {
+            if col.is_primary_key {
+                code.push_str("    #[primary_key]\n");
+            }
+            if col.rust_type.contains("Vec<u8>") {
+                code.push_str("    #[pakem(lazy)]\n");
+            }
             code.push_str(&format!("    pub {}: {},\n", col.name, col.rust_type));
         }
 
