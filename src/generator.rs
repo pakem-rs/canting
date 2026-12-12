@@ -2699,3 +2699,238 @@ mod tests {
         assert!(!view.contains("@foreach($"));
     }
 }
+
+// ============================================================================
+// WP8: Generator Bersih Phase 9 (Lolos `canting lint` tanpa pengecualian)
+// ============================================================================
+
+/// Bangkitkan kode Controller Phase 9 yang bersih (`#[controller]`, tanpa `&`, `<>`, closure, atau `use` berlebih).
+#[allow(dead_code)]
+pub fn build_clean_controller_code(pascal: &str, plural: &str) -> String {
+    let ctrl = format!("{}Controller", pascal);
+    let svc = format!("{}Service", pascal);
+    let repo = format!("{}Repository", pascal);
+    let filter = format!("{}Filter", pascal);
+    let req_create = format!("Create{}", pascal);
+    let param = pascal.to_ascii_lowercase();
+    format!(
+        r#"use crate::app::prelude::*;
+
+/// Controller untuk mengelola sumber daya {pascal}.
+/// Controller managing {pascal} resources.
+pub struct {ctrl};
+
+#[controller("/{plural}")]
+impl {ctrl} {{
+    /// Menampilkan daftar {pascal} berfilter dan terpaginasi.
+    /// List filtered and paginated {pascal} records.
+    #[get("/")]
+    pub async fn index(filter: {filter}) -> Reply {{
+        {repo}::search(filter).await
+    }}
+
+    /// Menampilkan detail satu {pascal} berdasarkan rute.
+    /// Show a single {pascal} record by route binding.
+    #[get("/{{{param}}}")]
+    pub async fn show({param}: {pascal}) -> Reply {{
+        {param}
+    }}
+
+    /// Menyimpan {pascal} baru setelah validasi request.
+    /// Store a new {pascal} after request validation.
+    #[post("/", status = 201)]
+    pub async fn store(form: {req_create}) -> Reply {{
+        {svc}::publish(form).await
+    }}
+
+    /// Menghapus satu {pascal} berdasarkan rute.
+    /// Delete a {pascal} record by route binding.
+    #[delete("/{{{param}}}", status = 204)]
+    pub async fn destroy({param}: {pascal}) -> Reply {{
+        {svc}::remove({param}).await
+    }}
+}}
+"#
+    )
+}
+
+/// Bangkitkan kode Request Phase 9 (`#[request]`, `#[rules]`, `#[label]`).
+pub fn build_clean_request_code(pascal: &str) -> String {
+    let req_name = format!("Create{}", pascal);
+    format!(
+        r#"use crate::app::prelude::*;
+
+/// Payload permintaan untuk membuat {pascal} baru.
+/// Request payload for creating a new {pascal}.
+#[request]
+pub struct {req_name} {{
+    /// Judul atau nama utama.
+    /// Primary title or name.
+    #[rules("required|min:3|max:120")]
+    #[label("Nama")]
+    pub name: String,
+}}
+"#
+    )
+}
+
+/// Bangkitkan kode Filter Phase 9 (`#[filter(model = ...)]`, `Page`).
+pub fn build_clean_filter_code(pascal: &str) -> String {
+    let filter_name = format!("{}Filter", pascal);
+    format!(
+        r#"use crate::app::prelude::*;
+
+/// Parameter filter dan paginasi untuk {pascal}.
+/// Query filter and pagination parameters for {pascal}.
+#[filter(model = {pascal})]
+pub struct {filter_name} {{
+    /// Kata kunci pencarian.
+    /// Search keyword.
+    #[search("name")]
+    pub q: Option<String>,
+
+    /// Urutan kolom yang diizinkan.
+    /// Whitelisted sort column.
+    #[sort(allow = "id,name", default = "-id")]
+    pub sort: Option<String>,
+
+    /// Informasi halaman dan batas per halaman.
+    /// Page and per-page pagination state.
+    #[page]
+    pub page: Page,
+}}
+"#
+    )
+}
+
+/// Bangkitkan kode Repository Phase 9 (`#[repository]`).
+#[allow(dead_code)]
+pub fn build_clean_repository_code(pascal: &str) -> String {
+    let repo = format!("{}Repository", pascal);
+    let filter = format!("{}Filter", pascal);
+    format!(
+        r#"use crate::app::prelude::*;
+
+/// Repository kueri terstruktur untuk {pascal}.
+/// Structured query repository for {pascal}.
+pub struct {repo};
+
+#[repository]
+impl {repo} {{
+    /// Cari dan paginasi data {pascal} berdasarkan filter.
+    /// Search and paginate {pascal} records using filter.
+    pub async fn search(filter: {filter}) -> Reply {{
+        {pascal}::query(db()).filter(filter).paginate().await
+    }}
+}}
+"#
+    )
+}
+
+/// Bangkitkan kode Service Phase 9 (`#[service]`, `#[transactional]`, `#[audit]`).
+pub fn build_clean_service_code(pascal: &str, plural: &str) -> String {
+    let svc = format!("{}Service", pascal);
+    let req_create = format!("Create{}", pascal);
+    let param = pascal.to_ascii_lowercase();
+    let audit_create = format!("{}.create", plural);
+    let audit_delete = format!("{}.delete", plural);
+    format!(
+        r#"use crate::app::prelude::*;
+
+/// Service logika bisnis untuk {pascal}.
+/// Business logic service for {pascal}.
+pub struct {svc};
+
+#[service]
+impl {svc} {{
+    /// Simpan {pascal} baru di dalam transaksi ACID.
+    /// Persist a new {pascal} inside an ACID transaction.
+    #[transactional]
+    #[audit("{audit_create}")]
+    pub async fn publish(form: {req_create}) -> Reply {{
+        table("{plural}").await?.insert([("name", form.name)]).await
+    }}
+
+    /// Hapus {pascal} di dalam transaksi ACID.
+    /// Delete a {pascal} inside an ACID transaction.
+    #[transactional]
+    #[audit("{audit_delete}")]
+    pub async fn remove({param}: {pascal}) -> Reply {{
+        table("{plural}").await?.where_eq("id", {param}.id).delete().await
+    }}
+}}
+"#
+    )
+}
+
+/// Bangkitkan kode Middleware Phase 9 (`#[middleware]`).
+pub fn build_clean_middleware_code(fn_name: &str) -> String {
+    format!(
+        r#"use crate::app::prelude::*;
+
+/// Middleware pemeriksaan akses {fn_name}.
+/// Access check middleware {fn_name}.
+#[middleware]
+pub async fn {fn_name}(ctx: Ctx) -> Next {{
+    if ctx.has_role("admin") {{
+        Next::continue_()
+    }} else {{
+        Next::deny(403, "Akses ditolak")
+    }}
+}}
+"#
+    )
+}
+
+/// Bangkitkan bundel CRUD bersih Phase 9 di direktori `base` dan kembalikan daftar jalur berkas yang dibuat.
+#[allow(dead_code)]
+pub fn generate_clean_crud_at(base: &Path, name: &str) -> std::io::Result<Vec<std::path::PathBuf>> {
+    let pascal = to_pascal_case(name);
+    let snake = to_snake_case(&pascal);
+    let plural = if snake.ends_with('s') {
+        snake.clone()
+    } else {
+        format!("{}s", snake)
+    };
+
+    let dirs = [
+        base.join("src/app/controllers"),
+        base.join("src/app/requests"),
+        base.join("src/app/filters"),
+        base.join("src/app/services"),
+        base.join("src/app/repositories"),
+    ];
+    for d in &dirs {
+        fs::create_dir_all(d)?;
+    }
+
+    let files = vec![
+        (
+            base.join(format!("src/app/controllers/{}_controller.rs", snake)),
+            build_clean_controller_code(&pascal, &plural),
+        ),
+        (
+            base.join(format!("src/app/requests/{}_request.rs", snake)),
+            build_clean_request_code(&pascal),
+        ),
+        (
+            base.join(format!("src/app/filters/{}_filter.rs", snake)),
+            build_clean_filter_code(&pascal),
+        ),
+        (
+            base.join(format!("src/app/services/{}_service.rs", snake)),
+            build_clean_service_code(&pascal, &plural),
+        ),
+        (
+            base.join(format!("src/app/repositories/{}_repository.rs", snake)),
+            build_clean_repository_code(&pascal),
+        ),
+    ];
+
+    let mut created = Vec::with_capacity(files.len());
+    for (path, content) in files {
+        fs::write(&path, content)?;
+        created.push(path);
+    }
+    Ok(created)
+}

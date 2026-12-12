@@ -6,10 +6,12 @@ use std::path::Path;
 
 mod ai_context;
 mod audit;
+mod checker;
 mod cloner;
 mod desktop;
 mod generator;
 mod key_generator;
+mod linter;
 mod migrator;
 mod skeleton;
 mod switcher;
@@ -108,6 +110,49 @@ enum Commands {
     MakeController {
         /// The name of the controller (e.g., PostController)
         name: String,
+    },
+
+    /// Generate a new Request validation struct (Phase 9 #[request])
+    #[command(name = "make:request")]
+    MakeRequest {
+        /// The name of the model/request (e.g., Post)
+        name: String,
+    },
+
+    /// Generate a new Filter struct (Phase 9 #[filter])
+    #[command(name = "make:filter")]
+    MakeFilter {
+        /// The name of the model/filter (e.g., Post)
+        name: String,
+    },
+
+    /// Generate a new Service struct (Phase 9 #[service])
+    #[command(name = "make:service")]
+    MakeService {
+        /// The name of the model/service (e.g., Post)
+        name: String,
+    },
+
+    /// Generate a new Middleware function (Phase 9 #[middleware])
+    #[command(name = "make:middleware")]
+    MakeMiddleware {
+        /// The name of the middleware function (e.g., only_admin)
+        name: String,
+    },
+
+    /// Tegakkan Piagam Kesederhanaan Pakem pada kode aplikasi (AST syn)
+    #[command(name = "lint")]
+    Lint {
+        /// Direktori atau berkas target (bawaan: src/app)
+        path: Option<String>,
+    },
+
+    /// Jalankan cargo check dan terjemahkan error compiler ke bahasa Indonesia
+    #[command(name = "check")]
+    Check {
+        /// Argumen tambahan yang diteruskan ke `cargo check`
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
     },
 
     /// Generate a new Model and its migration file
@@ -474,6 +519,47 @@ fn main() {
         }
         Commands::MakeController { name } => {
             generator::generate_controller(&name);
+        }
+        Commands::MakeRequest { name } => {
+            let content = generator::build_clean_request_code(&name);
+            let path = format!("src/app/requests/{}_request.rs", name.to_lowercase());
+            let _ = std::fs::create_dir_all("src/app/requests");
+            let _ = std::fs::write(&path, content);
+            println!("✔ Request dibuat: {}", path);
+        }
+        Commands::MakeFilter { name } => {
+            let content = generator::build_clean_filter_code(&name);
+            let path = format!("src/app/filters/{}_filter.rs", name.to_lowercase());
+            let _ = std::fs::create_dir_all("src/app/filters");
+            let _ = std::fs::write(&path, content);
+            println!("✔ Filter dibuat: {}", path);
+        }
+        Commands::MakeService { name } => {
+            let plural = format!("{}s", name.to_lowercase());
+            let content = generator::build_clean_service_code(&name, &plural);
+            let path = format!("src/app/services/{}_service.rs", name.to_lowercase());
+            let _ = std::fs::create_dir_all("src/app/services");
+            let _ = std::fs::write(&path, content);
+            println!("✔ Service dibuat: {}", path);
+        }
+        Commands::MakeMiddleware { name } => {
+            let content = generator::build_clean_middleware_code(&name);
+            let path = format!("src/app/middleware/{}.rs", name.to_lowercase());
+            let _ = std::fs::create_dir_all("src/app/middleware");
+            let _ = std::fs::write(&path, content);
+            println!("✔ Middleware dibuat: {}", path);
+        }
+        Commands::Lint { path } => {
+            let code = linter::run_lint(path.as_deref());
+            if code != 0 {
+                std::process::exit(code);
+            }
+        }
+        Commands::Check { args } => {
+            let code = checker::run_check(&args);
+            if code != 0 {
+                std::process::exit(code);
+            }
         }
         Commands::MakeModel { name } => {
             generator::generate_model(&name);

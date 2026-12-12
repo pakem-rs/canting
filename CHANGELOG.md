@@ -6,6 +6,19 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.4.0] - 2026-12-12
+
+### ✨ Phase 9 — `canting lint`, `canting check`, & Generator Bersih
+- **`canting lint` (`src/linter.rs`)**:
+  - Penegak Piagam Kesederhanaan Pakem berbasis AST `syn` dengan 11 aturan (`L001`–`L011`), pengecualian folder `core/` & `generated/`, komentar `// pakem:izinkan(KODE) alasan`, dan konfigurasi per aturan lewat `canting.toml` (`[lint]`).
+- **`canting check` (`src/checker.rs`)**:
+  - Membungkus `cargo check --message-format=json` untuk menerjemahkan kode error Rust umum (`E0382`, `E0308`, `E0277`, `E0599`, `E0425`, `E0433`, `E0499`, `E0502`, `E0106`) ke bahasa Indonesia sambil menjaga kode tak dikenal apa adanya.
+- **Generator Phase 9 (`src/generator.rs`, `src/main.rs`)**:
+  - Menambahkan subperintah `make:request`, `make:filter`, `make:service`, `make:middleware`, serta generator CRUD bersih `generate_clean_crud_at` yang lolos `canting lint` tanpa peringatan.
+- **Dependensi**: Memperbarui `pakem` ke `1.7.0`.
+
+---
+
 ## [1.3.2] - 2026-12-11
 
 ### ✨ Pemetaan Tipe `clone:db` & `CodeGenerator` Model Bertipe (Phase 8)
