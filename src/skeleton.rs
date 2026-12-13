@@ -38,6 +38,7 @@ pub fn create_full_skeleton(base: &Path, name: &str, db_type: &str) {
     let db_normalized = match db_type {
         "postgres" | "postgresql" | "pg" => "postgres",
         "mysql" | "mariadb" => "mysql",
+        "mssql" | "sqlsrv" | "sqlserver" => "mssql",
         "all" | "full" => "all",
         _ => "sqlite",
     };
@@ -46,9 +47,11 @@ pub fn create_full_skeleton(base: &Path, name: &str, db_type: &str) {
         "postgres" => (
             r#"features = ["runtime-tokio", "macros", "any", "chrono", "postgres"]"#,
             r#"default = ["postgres"]
-sqlite = []
-postgres = []
-mysql = []"#,
+sqlite = ["pakem/sqlite"]
+postgres = ["pakem/postgres"]
+mysql = ["pakem/mysql"]
+mssql = ["pakem/mssql"]
+fullstack = ["pakem/fullstack"]"#,
             format!(
                 r#"# Database Configuration (PostgreSQL - Laravel Style)
 DB_CONNECTION=postgres
@@ -66,9 +69,11 @@ DB_PASSWORD=secret
         "mysql" => (
             r#"features = ["runtime-tokio", "macros", "any", "chrono", "mysql"]"#,
             r#"default = ["mysql"]
-sqlite = []
-postgres = []
-mysql = []"#,
+sqlite = ["pakem/sqlite"]
+postgres = ["pakem/postgres"]
+mysql = ["pakem/mysql"]
+mssql = ["pakem/mssql"]
+fullstack = ["pakem/fullstack"]"#,
             format!(
                 r#"# Database Configuration (MySQL / MariaDB - Laravel Style)
 DB_CONNECTION=mysql
@@ -86,10 +91,11 @@ DB_PASSWORD=
         "mssql" => (
             r#"features = ["runtime-tokio", "macros", "any", "chrono", "sqlite"]"#,
             r#"default = ["mssql"]
-sqlite = []
-postgres = []
-mysql = []
-mssql = ["pakem/mssql"]"#,
+sqlite = ["pakem/sqlite"]
+postgres = ["pakem/postgres"]
+mysql = ["pakem/mysql"]
+mssql = ["pakem/mssql"]
+fullstack = ["pakem/fullstack"]"#,
             format!(
                 r#"# Database Configuration (Microsoft SQL Server - Laravel Style)
 DB_CONNECTION=sqlsrv
@@ -107,9 +113,11 @@ DB_PASSWORD=YourPassword123
         "all" => (
             r#"features = ["runtime-tokio", "macros", "any", "chrono", "sqlite", "postgres", "mysql"]"#,
             r#"default = ["sqlite", "postgres", "mysql"]
-sqlite = []
-postgres = []
-mysql = []"#,
+sqlite = ["pakem/sqlite"]
+postgres = ["pakem/postgres"]
+mysql = ["pakem/mysql"]
+mssql = ["pakem/mssql"]
+fullstack = ["pakem/fullstack"]"#,
             format!(
                 r#"# Database Configuration (Multi-Driver: sqlite / postgres / mysql)
 DB_CONNECTION=sqlite
@@ -135,9 +143,11 @@ DB_DATABASE=./database.sqlite
         _ => (
             r#"features = ["runtime-tokio", "macros", "any", "chrono", "sqlite"]"#,
             r#"default = ["sqlite"]
-sqlite = []
-postgres = []
-mysql = []"#,
+sqlite = ["pakem/sqlite"]
+postgres = ["pakem/postgres"]
+mysql = ["pakem/mysql"]
+mssql = ["pakem/mssql"]
+fullstack = ["pakem/fullstack"]"#,
             r#"# Database Configuration (SQLite - Zero Config)
 DB_CONNECTION=sqlite
 DB_DATABASE=./database.sqlite
@@ -155,7 +165,7 @@ DB_DATABASE=./database.sqlite
 [package]
 name = "{}"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 default-run = "{}-server"
 
 [lib]
@@ -167,12 +177,12 @@ name = "{}-server"
 path = "src/main.rs"
 
 [dependencies]
-pakem = "1.0"
-tokio = {{ version = "1", features = ["full"] }}
-axum = {{ version = "0.7", features = ["macros", "multipart"] }}
+pakem = {{ version = "1.6.5", default-features = false, features = ["api", "blade", "storage"] }}
+tokio = {{ version = "1", features = ["rt-multi-thread", "macros", "signal"] }}
+axum = {{ version = "0.8", features = ["macros"] }}
 serde = {{ version = "1", features = ["derive"] }}
 serde_json = "1"
-dotenv = "0.15"
+dotenvy = "0.15"
 async-trait = "0.1"
 chrono = {{ version = "0.4", features = ["serde"] }}
 sqlx = {{ version = "0.8", default-features = false, {} }}
@@ -180,6 +190,14 @@ validator = {{ version = "0.18", features = ["derive"] }}
 
 [features]
 {}
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = true
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = 0
 
 [profile.release]
 opt-level = "z"

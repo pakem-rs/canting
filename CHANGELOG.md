@@ -6,6 +6,17 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.4.1] - 2026-12-14
+
+### ⚡ Optimasi Ukuran `target/` Starter (`canting new`) & Perbaikan Feature Forwarding (`src/skeleton.rs`)
+- **Profil Dev Ramping (`[profile.dev]` & `[profile.dev.package."*"]`)**:
+  - Menambahkan `debug = "line-tables-only"` pada crate aplikasi dan `opt-level = 1` + `debug = 0` pada seluruh crate dependency di template `Cargo.toml`, memangkas ukuran `target/` awal dari 3–8 GB menjadi ~1,26 GB.
+- **Dependensi Modular & Feature Forwarding**:
+  - Memperbarui template `Cargo.toml` ke `edition = "2024"`, `pakem = { version = "1.6.5", default-features = false, features = ["api", "blade", "storage"] }`, `tokio` ramping (`rt-multi-thread`, `macros`, `signal`), `axum 0.8`, `dotenvy 0.15`, dan meneruskan `sqlite`/`postgres`/`mysql`/`mssql`/`fullstack` ke `pakem/*`.
+  - Memperbaiki normalisasi driver `mssql` / `sqlsrv` / `sqlserver` di `create_full_skeleton`.
+
+---
+
 ## [1.4.0] - 2026-12-12
 
 ### ✨ Phase 9 — `canting lint`, `canting check`, & Generator Bersih
