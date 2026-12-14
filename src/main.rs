@@ -39,9 +39,9 @@ enum Commands {
     New {
         /// The name of the new project
         name: String,
-        /// Database engine to configure: sqlite, postgres, mysql, all [default: sqlite]
-        #[arg(short, long, default_value = "sqlite")]
-        db: String,
+        /// Database engine to configure: sqlite, postgres, mysql, mssql (interaktif jika dikosongkan)
+        #[arg(short, long)]
+        db: Option<String>,
         /// Force offline generation using embedded templates without fetching from GitHub
         #[arg(long)]
         offline: bool,
@@ -538,7 +538,7 @@ fn main() {
 
     match args.command {
         Commands::New { name, db, offline } => {
-            handle_new_project(&name, &db, offline);
+            handle_new_project(&name, db.as_deref(), offline);
         }
         Commands::Serve { host, port } => {
             generator::cmd_serve(host.as_deref(), port);
@@ -836,9 +836,73 @@ fn main() {
     }
 }
 
-fn handle_new_project(name: &str, db: &str, offline: bool) {
-    let db_normalized = db.to_lowercase();
+fn prompt_line(label: &str, default: &str) -> String {
+    use std::io::Write;
+    print!("{} [{}]: ", label, default.bright_cyan());
+    let _ = std::io::stdout().flush();
+    let mut buf = String::new();
+    if std::io::stdin().read_line(&mut buf).is_ok() {
+        let trimmed = buf.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    default.to_string()
+}
+
+fn resolve_db_setup(name: &str, db_arg: Option<&str>) -> skeleton::DbSetupOptions {
+    let db_type = match db_arg {
+        Some(raw) => skeleton::parse_db_choice(raw).to_string(),
+        None => {
+            use std::io::Write;
+            println!("{}", "🗄️  Pilih database yang akan digunakan:".bright_cyan().bold());
+            println!("   {} SQLite (default)", "[0]".bright_green());
+            println!("   {} MySQL / MariaDB", "[1]".bright_yellow());
+            println!("   {} PostgreSQL", "[2]".bright_yellow());
+            println!("   {} SQL Server (MSSQL)", "[3]".bright_yellow());
+            print!("   Pilihan Anda [0]: ");
+            let _ = std::io::stdout().flush();
+
+            let mut choice = String::new();
+            let _ = std::io::stdin().read_line(&mut choice);
+            skeleton::parse_db_choice(&choice).to_string()
+        }
+    };
+
+    if db_type == "sqlite" {
+        return skeleton::DbSetupOptions::sqlite();
+    }
+
+    let default_db_name = format!("{}_db", name.replace('-', "_"));
+    let default_user = skeleton::default_db_username(&db_type);
+    let port = skeleton::default_db_port(&db_type).to_string();
+
+    println!(
+        "\n{}",
+        format!("⚙️  Konfigurasi koneksi {} (password diisi manual di .env):", db_type.to_uppercase())
+            .bright_purple()
+    );
+    let host = prompt_line("   Host", "127.0.0.1");
+    let database = prompt_line("   Nama database", &default_db_name);
+    let username = prompt_line("   Username", default_user);
+    println!(
+        "   {} Password dikosongkan — silakan isi `DB_PASSWORD` di `.env` secara manual.\n",
+        "ℹ️".blue()
+    );
+
+    skeleton::DbSetupOptions {
+        db_type,
+        host,
+        port,
+        database,
+        username,
+    }
+}
+
+fn handle_new_project(name: &str, db_arg: Option<&str>, offline: bool) {
     println!("{}", "✨ Welcome to Pakem Framework".bright_purple().bold());
+    let db_setup = resolve_db_setup(name, db_arg);
+    let db_normalized = db_setup.db_type.clone();
     println!(
         "🚀 Creating new project: {} (Database: {})\n",
         name.bright_blue(),
@@ -907,6 +971,8 @@ fn handle_new_project(name: &str, db: &str, offline: bool) {
         }
         skeleton::create_full_skeleton(path, name, &db_normalized);
     }
+
+    skeleton::apply_db_config_to_project(path, &db_setup);
 
     pb.finish_with_message("✅ Project created successfully!");
 

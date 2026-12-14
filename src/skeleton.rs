@@ -1368,3 +1368,191 @@ pub fn create_storage_link(base: &Path) -> Result<bool, String> {
     }
 }
 
+/// Konfigurasi pilihan database untuk `canting new`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DbSetupOptions {
+    pub db_type: String,
+    pub host: String,
+    pub port: String,
+    pub database: String,
+    pub username: String,
+}
+
+impl DbSetupOptions {
+    pub fn sqlite() -> Self {
+        Self {
+            db_type: "sqlite".to_string(),
+            host: String::new(),
+            port: String::new(),
+            database: "./database.sqlite".to_string(),
+            username: String::new(),
+        }
+    }
+}
+
+/// Normalisasi pilihan database dari angka menu (`0..=3`) atau nama driver.
+pub fn parse_db_choice(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "1" | "mysql" | "mariadb" => "mysql",
+        "2" | "postgres" | "postgresql" | "pgsql" | "pg" => "postgres",
+        "3" | "mssql" | "sqlsrv" | "sqlserver" => "mssql",
+        _ => "sqlite",
+    }
+}
+
+pub fn default_db_port(db: &str) -> &'static str {
+    match db {
+        "mysql" => "3306",
+        "postgres" => "5432",
+        "mssql" => "1433",
+        _ => "",
+    }
+}
+
+pub fn default_db_username(db: &str) -> &'static str {
+    match db {
+        "mysql" => "root",
+        "postgres" => "postgres",
+        "mssql" => "sa",
+        _ => "",
+    }
+}
+
+fn render_db_env_block(setup: &DbSetupOptions) -> String {
+    if setup.db_type == "sqlite" || setup.db_type == "all" {
+        return format!(
+            "# Database Configuration (SQLite)\nDB_CONNECTION=sqlite\nDB_DATABASE={}",
+            setup.database
+        );
+    }
+
+    let conn_name = match setup.db_type.as_str() {
+        "postgres" => "pgsql",
+        other => other,
+    };
+    format!(
+        "# Database Configuration ({})\n\
+         DB_CONNECTION={}\n\
+         DB_HOST={}\n\
+         DB_PORT={}\n\
+         DB_DATABASE={}\n\
+         DB_USERNAME={}\n\
+         # Isi password database Anda secara manual di bawah ini:\n\
+         DB_PASSWORD=",
+        setup.db_type.to_uppercase(),
+        conn_name,
+        setup.host,
+        setup.port,
+        setup.database,
+        setup.username
+    )
+}
+
+fn upsert_env_db_keys(raw: &str, setup: &DbSetupOptions) -> String {
+    let db_keys = [
+        "DB_CONNECTION=",
+        "DB_HOST=",
+        "DB_PORT=",
+        "DB_DATABASE=",
+        "DB_USERNAME=",
+        "DB_PASSWORD=",
+        "DATABASE_URL=",
+    ];
+    let mut kept_lines: Vec<&str> = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if db_keys.iter().any(|k| trimmed.starts_with(k)) {
+            continue;
+        }
+        kept_lines.push(line);
+    }
+    let mut out = kept_lines.join("\n");
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push('\n');
+    out.push_str(&render_db_env_block(setup));
+    out.push('\n');
+    out
+}
+
+/// Terapkan pilihan database (`Cargo.toml`, `.env`, `.env.example`) ke direktori proyek baru.
+pub fn apply_db_config_to_project(base: &Path, setup: &DbSetupOptions) {
+    if setup.db_type == "sqlite" {
+        return;
+    }
+
+    // 1. Sesuaikan default feature di Cargo.toml bila memakai feature `sqlite`
+    let cargo_path = base.join("Cargo.toml");
+    if let Ok(cargo_raw) = fs::read_to_string(&cargo_path) {
+        let target_feature = match setup.db_type.as_str() {
+            "postgres" => "postgres",
+            "mysql" => "mysql",
+            "mssql" => "mssql",
+            _ => "sqlite",
+        };
+        let updated = cargo_raw.replace(
+            "default = [\"sqlite\"]",
+            &format!("default = [\"{}\"]", target_feature),
+        );
+        let _ = fs::write(&cargo_path, updated);
+    }
+
+    // 2. Perbarui .env dan .env.example dengan DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD=
+    for env_file in [".env", ".env.example"] {
+        let env_path = base.join(env_file);
+        let existing = fs::read_to_string(&env_path).unwrap_or_default();
+        let updated = upsert_env_db_keys(&existing, setup);
+        let _ = fs::write(&env_path, updated);
+    }
+
+    // 3. Hapus file database.sqlite bawaan bila memilih DB server eksternal
+    let _ = fs::remove_file(base.join("database.sqlite"));
+}
+
+#[cfg(test)]
+mod db_setup_tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_db_choice_and_apply_config() {
+        assert_eq!(parse_db_choice(""), "sqlite");
+        assert_eq!(parse_db_choice("0"), "sqlite");
+        assert_eq!(parse_db_choice("1"), "mysql");
+        assert_eq!(parse_db_choice("2"), "postgres");
+        assert_eq!(parse_db_choice("3"), "mssql");
+        assert_eq!(parse_db_choice("postgresql"), "postgres");
+        assert_eq!(parse_db_choice("sqlsrv"), "mssql");
+
+        let tmp = std::env::temp_dir().join(format!("canting_db_setup_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("Cargo.toml"), "[features]\ndefault = [\"sqlite\"]\n").unwrap();
+        fs::write(tmp.join(".env"), "APP_NAME=Demo\nDB_CONNECTION=sqlite\nDB_DATABASE=./database.sqlite\n").unwrap();
+        fs::write(tmp.join(".env.example"), "APP_NAME=Demo\nDB_CONNECTION=sqlite\nDB_DATABASE=./database.sqlite\n").unwrap();
+
+        let setup = DbSetupOptions {
+            db_type: "mssql".to_string(),
+            host: "192.168.0.205".to_string(),
+            port: "1433".to_string(),
+            database: "DBSIMRS".to_string(),
+            username: "sa".to_string(),
+        };
+        apply_db_config_to_project(&tmp, &setup);
+
+        let cargo = fs::read_to_string(tmp.join("Cargo.toml")).unwrap();
+        assert!(cargo.contains("default = [\"mssql\"]"));
+
+        let env = fs::read_to_string(tmp.join(".env")).unwrap();
+        assert!(env.contains("DB_CONNECTION=mssql"));
+        assert!(env.contains("DB_HOST=192.168.0.205"));
+        assert!(env.contains("DB_PORT=1433"));
+        assert!(env.contains("DB_DATABASE=DBSIMRS"));
+        assert!(env.contains("DB_USERNAME=sa"));
+        assert!(env.contains("DB_PASSWORD=\n"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}
+
+
