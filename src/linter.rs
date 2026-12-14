@@ -90,7 +90,13 @@ impl LintConfig {
     }
 
     pub fn severity(&self, code: &str) -> Severity {
-        self.severities.get(code).copied().unwrap_or(Severity::Error)
+        if let Some(sev) = self.severities.get(code).copied() {
+            return sev;
+        }
+        match code {
+            "L012" | "L013" | "L014" | "L015" | "L016" | "L017" => Severity::Info,
+            _ => Severity::Error,
+        }
     }
 }
 
@@ -173,6 +179,75 @@ struct AstLinter<'a> {
     try_count_in_fn: usize,
     in_fn_sig: bool,
     in_local_ty: bool,
+    saw_where_raw_in_fn: bool,
+    pending_l014: Vec<&'a syn::ExprMacro>,
+}
+
+fn expr_contains_method(expr: &Expr, method_name: &str) -> bool {
+    struct MethodFinder<'b> {
+        target: &'b str,
+        found: bool,
+    }
+    impl<'ast, 'b> Visit<'ast> for MethodFinder<'b> {
+        fn visit_expr_method_call(&mut self, node: &'ast ExprMethodCall) {
+            if node.method == self.target {
+                self.found = true;
+            }
+            if !self.found {
+                visit::visit_expr_method_call(self, node);
+            }
+        }
+    }
+    let mut finder = MethodFinder {
+        target: method_name,
+        found: false,
+    };
+    finder.visit_expr(expr);
+    finder.found
+}
+
+fn count_clone_into_calls(expr: &Expr) -> usize {
+    struct CloneIntoCounter(usize);
+    impl<'ast> Visit<'ast> for CloneIntoCounter {
+        fn visit_expr_method_call(&mut self, node: &'ast ExprMethodCall) {
+            if node.method == "into"
+                && let Expr::MethodCall(inner) = node.receiver.as_ref()
+                && inner.method == "clone"
+            {
+                self.0 += 1;
+            }
+            visit::visit_expr_method_call(self, node);
+        }
+    }
+    let mut c = CloneIntoCounter(0);
+    c.visit_expr(expr);
+    c.0
+}
+
+fn is_date_split_arg(expr: &Expr) -> bool {
+    if let Expr::Lit(lit) = expr
+        && let syn::Lit::Char(ch) = &lit.lit
+    {
+        return matches!(ch.value(), '/' | '-');
+    }
+    false
+}
+
+fn block_has_max_if_update(block: &syn::Block) -> bool {
+    for stmt in &block.stmts {
+        if let syn::Stmt::Expr(Expr::If(if_expr), _) = stmt
+            && let Expr::Binary(bin) = if_expr.cond.as_ref()
+            && matches!(bin.op, syn::BinOp::Gt(_) | syn::BinOp::Ge(_))
+            && if_expr
+                .then_branch
+                .stmts
+                .iter()
+                .any(|s| matches!(s, syn::Stmt::Expr(Expr::Assign(_), _)))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn use_tree_is_prelude(tree: &syn::UseTree) -> bool {
@@ -267,8 +342,25 @@ impl<'a> Visit<'a> for AstLinter<'a> {
         self.in_fn_sig = false;
 
         let prev_try = self.try_count_in_fn;
+        let prev_where_raw = self.saw_where_raw_in_fn;
+        let prev_pending_l014 = std::mem::take(&mut self.pending_l014);
         self.try_count_in_fn = 0;
+        self.saw_where_raw_in_fn = false;
+
         visit::visit_block(self, &node.block);
+
+        if self.saw_where_raw_in_fn {
+            for mac in std::mem::take(&mut self.pending_l014) {
+                self.report(
+                    mac,
+                    "L014",
+                    "`format!(\"%...%\", ...)` digunakan bersama `where_raw`",
+                    "Gunakan `Search::new(...).columns([...])` dengan `where_search`",
+                );
+            }
+        }
+        self.pending_l014 = prev_pending_l014;
+        self.saw_where_raw_in_fn = prev_where_raw;
         self.try_count_in_fn = prev_try;
     }
 
@@ -294,8 +386,25 @@ impl<'a> Visit<'a> for AstLinter<'a> {
         self.in_fn_sig = false;
 
         let prev_try = self.try_count_in_fn;
+        let prev_where_raw = self.saw_where_raw_in_fn;
+        let prev_pending_l014 = std::mem::take(&mut self.pending_l014);
         self.try_count_in_fn = 0;
+        self.saw_where_raw_in_fn = false;
+
         visit::visit_block(self, &node.block);
+
+        if self.saw_where_raw_in_fn {
+            for mac in std::mem::take(&mut self.pending_l014) {
+                self.report(
+                    mac,
+                    "L014",
+                    "`format!(\"%...%\", ...)` digunakan bersama `where_raw`",
+                    "Gunakan `Search::new(...).columns([...])` dengan `where_search`",
+                );
+            }
+        }
+        self.pending_l014 = prev_pending_l014;
+        self.saw_where_raw_in_fn = prev_where_raw;
         self.try_count_in_fn = prev_try;
     }
 
@@ -362,7 +471,85 @@ impl<'a> Visit<'a> for AstLinter<'a> {
                 "Kembalikan `Reply` dan biarkan error mengalir",
             );
         }
+
+        // L012: .chars().filter(|c| c.is_ascii_digit())
+        if node.method == "filter"
+            && let Expr::MethodCall(recv) = node.receiver.as_ref()
+            && recv.method == "chars"
+            && node
+                .args
+                .first()
+                .is_some_and(|arg| expr_contains_method(arg, "is_ascii_digit"))
+        {
+            self.report(
+                &node.method,
+                "L012",
+                "Ekstraksi digit manual dengan `.chars().filter(|c| c.is_ascii_digit())`",
+                "Gunakan helper `digits(...)` atau `digits_to_int(...)`",
+            );
+        }
+
+        // L013: .get("kolom").and_then(|v| v.as_str())
+        if node.method == "and_then"
+            && let Expr::MethodCall(recv) = node.receiver.as_ref()
+            && recv.method == "get"
+            && node
+                .args
+                .first()
+                .is_some_and(|arg| expr_contains_method(arg, "as_str"))
+        {
+            self.report(
+                &node.method,
+                "L013",
+                "Pengambilan kolom manual via `.get(...).and_then(|v| v.as_str())`",
+                "Gunakan `row.str(\"kolom\")` atau `row.opt_str(\"kolom\")`",
+            );
+        }
+
+        // L015: .split('/').collect() atau .split('-').collect()
+        if node.method == "collect"
+            && let Expr::MethodCall(recv) = node.receiver.as_ref()
+            && recv.method == "split"
+            && recv.args.first().is_some_and(is_date_split_arg)
+        {
+            self.report(
+                &node.method,
+                "L015",
+                "Pemecahan string tanggal manual dengan `.split(...).collect()`",
+                "Gunakan `parse_date(...)` atau `date_iso(...)`",
+            );
+        }
+
+        // L014 & L017: where_raw / or_where_raw dengan >= 3 `.clone().into()`
+        if node.method == "where_raw" || node.method == "or_where_raw" {
+            self.saw_where_raw_in_fn = true;
+            if node
+                .args
+                .get(1)
+                .is_some_and(|binds_arg| count_clone_into_calls(binds_arg) >= 3)
+            {
+                self.report(
+                    &node.method,
+                    "L017",
+                    "Tiga atau lebih `.clone().into()` berulang pada bind `where_raw`",
+                    "Gunakan `Search::new(...).columns([...])` dengan `where_search` atau `vec![nilai; n]`",
+                );
+            }
+        }
+
         visit::visit_expr_method_call(self, node);
+    }
+
+    fn visit_expr_for_loop(&mut self, node: &'a syn::ExprForLoop) {
+        if block_has_max_if_update(&node.body) {
+            self.report(
+                node,
+                "L016",
+                "Perulangan `for` mencari nilai terbesar secara manual",
+                "Gunakan `rows.max_number(\"kolom\")` atau `.max()`",
+            );
+        }
+        visit::visit_expr_for_loop(self, node);
     }
 
     fn visit_expr_return(&mut self, node: &'a ExprReturn) {
@@ -405,7 +592,8 @@ impl<'a> Visit<'a> for AstLinter<'a> {
 
     fn visit_expr_macro(&mut self, node: &'a syn::ExprMacro) {
         if node.mac.path.is_ident("format") {
-            let tokens = node.mac.tokens.to_string().to_ascii_uppercase();
+            let raw_tokens = node.mac.tokens.to_string();
+            let tokens = raw_tokens.to_ascii_uppercase();
             if tokens.contains("SELECT ")
                 || tokens.contains("INSERT ")
                 || tokens.contains("UPDATE ")
@@ -417,6 +605,9 @@ impl<'a> Visit<'a> for AstLinter<'a> {
                     "SQL mentah dirakit menggunakan `format!`",
                     "Pakai `DB::raw` dengan parameter `?` dan string literal",
                 );
+            }
+            if raw_tokens.contains("%{") || raw_tokens.contains("}%") {
+                self.pending_l014.push(node);
             }
         }
         visit::visit_expr_macro(self, node);
@@ -452,6 +643,8 @@ pub fn lint_source(file_path: &Path, source: &str, config: &LintConfig) -> Resul
         try_count_in_fn: 0,
         in_fn_sig: false,
         in_local_ty: false,
+        saw_where_raw_in_fn: false,
+        pending_l014: Vec::new(),
     };
     linter.visit_file(&ast);
     Ok(linter.findings)

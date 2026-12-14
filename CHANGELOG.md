@@ -6,6 +6,25 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.5.0] - 2026-12-14
+
+### ✨ Phase 10 — `canting lint` (`L012`–`L017`), `env:sync`, `number:seed`, & Tooling Ergonomi
+- **Aturan `canting lint` `L012`–`L017` (`src/linter.rs`)**:
+  - Menambahkan 6 aturan AST `Severity::Info` untuk mendeteksi pola manual (ekstraksi digit `L012`, `.get().and_then(|v| v.as_str())` `L013`, `format!("%...%")` bersama `where_raw` `L014`, `.split('/').collect()` `L015`, loop `for` pencari max `L016`, serta ≥ 3 `.clone().into()` di `where_raw` `L017`) dan menyarankan helper Phase 10.
+- **`canting number:seed` (`src/number_seed.rs`)**:
+  - Subperintah baru `canting number:seed <name> --from=<tabel.kolom> --scope=<scope> [--yes]` untuk mengisi nilai awal `pakem_sequences` dari data tabel lama secara aman dengan konfirmasi interaktif.
+- **`canting env:sync` (`src/env_sync.rs`)**:
+  - Mencocokkan konstanta `.env` standar Pakem dan menambahkan kekurangannya secara idempoten ke `.env.example` (atau `.env` lewat `--write-env`) tanpa menimpa nilai lama.
+- **`canting serve` & `canting watch` Dinamis (`src/main.rs`, `src/generator.rs`)**:
+  - Menambahkan flag `--host` dan `--port` (`APP_HOST` / `APP_PORT`).
+- **`canting clean` untuk Crate Internal & Konfirmasi `cargo-sweep` (`src/generator.rs`)**:
+  - Cukup memeriksa keberadaan `Cargo.toml` agar dapat dipakai di seluruh crate internal, ditambah prompt interaktif `(Y/N)` saat `cargo-sweep` belum terpasang.
+- **Desktop Engine (`src/desktop.rs`)**:
+  - `desktop:init` otomatis membuat `src/lib.rs` (`create_router_and_serve` memanggil `serve_listener`), diperbarui ke `wry 0.47` + `tao 0.30`, dan `desktop:run`/`desktop:build` otomatis meneruskan `--features desktop`.
+- **Dependensi**: Memperbarui `pakem` ke `1.8.0`.
+
+---
+
 ## [1.4.1] - 2026-12-14
 
 ### ⚡ Optimasi Ukuran `target/` Starter (`canting new`) & Perbaikan Feature Forwarding (`src/skeleton.rs`)

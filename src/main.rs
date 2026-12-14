@@ -9,10 +9,12 @@ mod audit;
 mod checker;
 mod cloner;
 mod desktop;
+mod env_sync;
 mod generator;
 mod key_generator;
 mod linter;
 mod migrator;
+mod number_seed;
 mod skeleton;
 mod switcher;
 mod tinker;
@@ -46,10 +48,24 @@ enum Commands {
     },
 
     /// Start the application server (cargo run)
-    Serve,
+    Serve {
+        /// Host/IP address to bind (default: APP_HOST or 127.0.0.1)
+        #[arg(long)]
+        host: Option<String>,
+        /// Port to listen on (default: APP_PORT or 8000)
+        #[arg(short, long)]
+        port: Option<u16>,
+    },
 
     /// Start the server with auto-reload on code change (cargo-watch)
-    Watch,
+    Watch {
+        /// Host/IP address to bind (default: APP_HOST or 127.0.0.1)
+        #[arg(long)]
+        host: Option<String>,
+        /// Port to listen on (default: APP_PORT or 8000)
+        #[arg(short, long)]
+        port: Option<u16>,
+    },
 
     /// Start interactive REPL shell (Pakem Tinker)
     Tinker,
@@ -398,6 +414,33 @@ enum Commands {
         port: Option<u16>,
     },
 
+    /// Cocokkan konstanta .env Pakem dan tambahkan yang belum tertulis ke .env.example
+    #[command(name = "env:sync")]
+    EnvSync {
+        /// Tambahkan juga konstanta yang belum ada ke file .env tanpa menimpa nilai lama
+        #[arg(long)]
+        write_env: bool,
+        /// Hanya tampilkan kekurangan tanpa menulis ke file apa pun
+        #[arg(long)]
+        dry_run: bool,
+    },
+
+    /// Seed nilai awal sequence `pakem_sequences` dari data tabel lama
+    #[command(name = "number:seed")]
+    NumberSeed {
+        /// Nama sequence (mis. spj)
+        name: String,
+        /// Sumber tabel dan kolom (format: tabel.kolom atau skema.tabel.kolom)
+        #[arg(long)]
+        from: String,
+        /// Scope reset (kosong = selamanya, 2026 = tahunan, 2026-12 = bulanan)
+        #[arg(long, default_value = "")]
+        scope: String,
+        /// Langsung simpan tanpa prompt konfirmasi (Y/N)
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+
     // ─── WebAssembly Plugins ──────────────────────────────────────────────────
     /// Generate a new WASM plugin starter crate in plugins/<name>
     #[command(name = "plugin:new")]
@@ -497,11 +540,11 @@ fn main() {
         Commands::New { name, db, offline } => {
             handle_new_project(&name, &db, offline);
         }
-        Commands::Serve => {
-            generator::cmd_serve();
+        Commands::Serve { host, port } => {
+            generator::cmd_serve(host.as_deref(), port);
         }
-        Commands::Watch => {
-            generator::cmd_watch();
+        Commands::Watch { host, port } => {
+            generator::cmd_watch(host.as_deref(), port);
         }
         Commands::Tinker => {
             tokio::runtime::Runtime::new()
@@ -710,6 +753,27 @@ fn main() {
         }
         Commands::DeployInit { name, port } => {
             generator::generate_deploy_init(name, port);
+        }
+        Commands::EnvSync { write_env, dry_run } => {
+            if let Err(e) = env_sync::run_env_sync(Path::new("."), write_env, dry_run) {
+                eprintln!("{} {}", "❌ Error:".bold().red(), e);
+                std::process::exit(1);
+            }
+        }
+        Commands::NumberSeed {
+            name,
+            from,
+            scope,
+            yes,
+        } => {
+            tokio::runtime::Runtime::new()
+                .expect("Failed to start Tokio runtime for number:seed")
+                .block_on(async {
+                    if let Err(e) = number_seed::run_number_seed(&name, &from, &scope, yes).await {
+                        eprintln!("{} {}", "❌ Error:".bold().red(), e);
+                        std::process::exit(1);
+                    }
+                });
         }
         Commands::PluginNew { name } => {
             generator::generate_plugin_new(&name);

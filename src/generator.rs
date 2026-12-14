@@ -65,19 +65,39 @@ fn print_hint(msg: &str) {
 //  SERVER COMMANDS
 // ─────────────────────────────────────────────────────────────────────────────
 
-pub fn cmd_serve() {
+fn build_cargo_server_command(args: &[&str], host: Option<&str>, port: Option<u16>) -> Command {
+    let mut cmd = Command::new("cargo");
+    cmd.args(args);
+    if let Some(h) = host.map(str::trim).filter(|s| !s.is_empty()) {
+        cmd.env("APP_HOST", h);
+    }
+    if let Some(p) = port {
+        cmd.env("APP_PORT", p.to_string());
+    }
+    cmd
+}
+
+pub fn cmd_serve(host: Option<&str>, port: Option<u16>) {
     if !guard_project() {
         return;
     }
+    let display_host = host.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("127.0.0.1");
+    let display_port = port.unwrap_or(8000);
     println!("{}", "🚀 Starting Pakem Server...".bright_purple().bold());
+    if host.is_some() || port.is_some() {
+        println!(
+            "   Override URL: {}",
+            format!("http://{}:{}", display_host, display_port).bright_cyan()
+        );
+    }
     println!("   Press {} to stop.\n", "Ctrl+C".bright_red());
-    let status = Command::new("cargo").arg("run").status();
+    let status = build_cargo_server_command(&["run"], host, port).status();
     if let Err(e) = status {
         println!("{} Failed to run cargo: {}", "❌".red(), e);
     }
 }
 
-pub fn cmd_watch() {
+pub fn cmd_watch(host: Option<&str>, port: Option<u16>) {
     if !guard_project() {
         return;
     }
@@ -87,12 +107,20 @@ pub fn cmd_watch() {
             .bright_purple()
             .bold()
     );
+    if host.is_some() || port.is_some() {
+        let display_host = host.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("127.0.0.1");
+        let display_port = port.unwrap_or(8000);
+        println!(
+            "   Override URL: {}",
+            format!("http://{}:{}", display_host, display_port).bright_cyan()
+        );
+    }
     println!(
         "   Requires cargo-watch: {}",
         "cargo install cargo-watch".bright_cyan()
     );
     println!("   Press {} to stop.\n", "Ctrl+C".bright_red());
-    let status = Command::new("cargo").args(["watch", "-x", "run"]).status();
+    let status = build_cargo_server_command(&["watch", "-x", "run"], host, port).status();
     if let Err(e) = status {
         println!(
             "{} cargo-watch not found. Install it with: {}",
@@ -103,8 +131,18 @@ pub fn cmd_watch() {
     }
 }
 
+fn should_install_sweep(input: &str) -> bool {
+    matches!(input.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+}
+
 pub fn cmd_clean(purge: bool) {
-    if !guard_project() {
+    if !Path::new("Cargo.toml").exists() {
+        println!(
+            "{}",
+            "❌ Error: Perintah ini harus dijalankan di dalam direktori crate/proyek Rust (Cargo.toml tidak ditemukan)."
+                .red()
+                .bold()
+        );
         return;
     }
 
@@ -117,17 +155,46 @@ pub fn cmd_clean(purge: bool) {
 
     println!("{}", "✨ Menjalankan Pakem Smart Clean (Optimasi Cache)...".bright_purple().bold());
 
-    // 1. Jalankan cargo sweep jika terinstall
-    let sweep_status = Command::new("cargo")
-        .args(["sweep", "-m", "8GB"])
-        .status();
+    // 1. Jalankan cargo sweep jika terinstall (cek senyap dulu agar cargo tidak mencetak error)
+    let has_sweep = Command::new("cargo")
+        .args(["sweep", "--version"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
 
-    if let Err(_) = sweep_status {
+    if has_sweep {
+        let _ = Command::new("cargo").args(["sweep", "-m", "8GB"]).status();
+    } else {
         println!(
-            "   {} cargo-sweep tidak terdeteksi. Silakan pasang: {}",
-            "💡".yellow(),
-            "cargo install cargo-sweep".bright_cyan()
+            "   {} `cargo-sweep` belum terinstall. `cargo-sweep` membantu menghapus artefak yang sudah usang di folder target/.",
+            "💡".yellow()
         );
+        print!("   Apakah Anda mau install `cargo-sweep`? (Y/N): ");
+        let _ = io::stdout().flush();
+
+        let mut answer = String::new();
+        if io::stdin().read_line(&mut answer).is_ok() && should_install_sweep(&answer) {
+            println!("   {} Menjalankan `cargo install cargo-sweep`...", "📦".cyan());
+            let installed = Command::new("cargo")
+                .args(["install", "cargo-sweep"])
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            if installed {
+                println!(
+                    "   {} `cargo-sweep` berhasil terinstall. Menjalankan sweep...",
+                    "✅".green()
+                );
+                let _ = Command::new("cargo").args(["sweep", "-m", "8GB"]).status();
+            } else {
+                println!(
+                    "   {} Gagal menginstall `cargo-sweep`. Melanjutkan pembersihan lokal...",
+                    "⚠️".yellow()
+                );
+            }
+        }
     }
 
     // 2. Bersihkan sesi incremental usang
@@ -2697,6 +2764,16 @@ mod tests {
         let view = build_blade_view("Product", "index", "product", &[]);
         assert!(!view.contains("{{ $"));
         assert!(!view.contains("@foreach($"));
+    }
+
+    #[test]
+    fn test_should_install_sweep_accepts_y_yes_case_insensitive() {
+        for yes in ["y", "Y", "yes", "Yes", "YES", "  y  ", " Yes\n"] {
+            assert!(should_install_sweep(yes), "expected true for {:?}", yes);
+        }
+        for no in ["n", "N", "no", "No", "NO", "", "   ", "maybe"] {
+            assert!(!should_install_sweep(no), "expected false for {:?}", no);
+        }
     }
 }
 

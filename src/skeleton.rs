@@ -53,7 +53,7 @@ mysql = ["pakem/mysql"]
 mssql = ["pakem/mssql"]
 fullstack = ["pakem/fullstack"]"#,
             format!(
-                r#"# Database Configuration (PostgreSQL - Laravel Style)
+                r#"# Database Configuration (PostgreSQL - Pakem Style)
 DB_CONNECTION=postgres
 DB_HOST=127.0.0.1
 DB_PORT=5432
@@ -75,7 +75,7 @@ mysql = ["pakem/mysql"]
 mssql = ["pakem/mssql"]
 fullstack = ["pakem/fullstack"]"#,
             format!(
-                r#"# Database Configuration (MySQL / MariaDB - Laravel Style)
+                r#"# Database Configuration (MySQL / MariaDB - Pakem Style)
 DB_CONNECTION=mysql
 DB_HOST=127.0.0.1
 DB_PORT=3306
@@ -97,7 +97,7 @@ mysql = ["pakem/mysql"]
 mssql = ["pakem/mssql"]
 fullstack = ["pakem/fullstack"]"#,
             format!(
-                r#"# Database Configuration (Microsoft SQL Server - Laravel Style)
+                r#"# Database Configuration (Microsoft SQL Server - Pakem Style)
 DB_CONNECTION=sqlsrv
 DB_HOST=127.0.0.1
 DB_PORT=1433

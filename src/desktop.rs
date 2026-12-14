@@ -142,24 +142,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {{
     //    Hasilnya: native window, bukan tab browser biasa.
     println!("🖥️  [Pakem Desktop] Membuka native window: {{}}", target_url);
 
-    let event_loop = wry::application::event_loop::EventLoop::new();
+    let event_loop = tao::event_loop::EventLoop::new();
 
-    let window = wry::application::window::WindowBuilder::new()
+    let window = tao::window::WindowBuilder::new()
         .with_title("{win_title}")
-        .with_inner_size(wry::application::dpi::LogicalSize::new({width}u32, {height}u32))
-        .with_min_inner_size(wry::application::dpi::LogicalSize::new(800u32, 600u32))
+        .with_inner_size(tao::dpi::LogicalSize::new({width}u32, {height}u32))
+        .with_min_inner_size(tao::dpi::LogicalSize::new(800u32, 600u32))
         .build(&event_loop)?;
 
-    let _webview = wry::webview::WebViewBuilder::new(window)?
-        .with_url(&target_url)?
-        .build()?;
+    let _webview = wry::WebViewBuilder::new()
+        .with_url(&target_url)
+        .build(&window)?;
 
     println!("✨ [Pakem Desktop] Aplikasi berjalan. Tutup jendela untuk keluar.");
 
     // ── 5. Jalankan event loop (memblok hingga window ditutup) ────────────────
     event_loop.run(move |event, _, control_flow| {{
-        use wry::application::event::{{Event, WindowEvent}};
-        use wry::application::event_loop::ControlFlow;
+        use tao::event::{{Event, WindowEvent}};
+        use tao::event_loop::ControlFlow;
 
         *control_flow = ControlFlow::Wait;
         if let Event::WindowEvent {{
@@ -195,24 +195,99 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {{
     // ── 4. Inject dependensi wry ke Cargo.toml proyek user ───────────────────
     inject_wry_dependency(base);
 
+    // ── 5. Pastikan src/lib.rs memiliki create_router_and_serve ──────────────
+    let lib_ready = ensure_desktop_lib_entrypoint(base);
+
     println!();
     println!("  ✨ Desktop mode initialized successfully!");
     println!();
-    println!(
-        "  {} Tambahkan fungsi ini ke {} proyek kamu:",
-        "📌".bright_yellow(),
-        "src/lib.rs".bright_white()
-    );
-    println!("  {}", "pub async fn create_router_and_serve(".bright_cyan());
-    println!("  {}", "    listener: tokio::net::TcpListener,".bright_cyan());
-    println!("  {}", ") -> Result<(), Box<dyn std::error::Error>> {".bright_cyan());
-    println!("  {}", "    let app = /* router Axum kamu */;".bright_cyan());
-    println!("  {}", "    axum::serve(listener, app).await?;".bright_cyan());
-    println!("  {}", "    Ok(())".bright_cyan());
-    println!("  {}", "}".bright_cyan());
-    println!();
+    if !lib_ready {
+        println!(
+            "  {} Tambahkan fungsi ini ke {} proyek kamu:",
+            "📌".bright_yellow(),
+            "src/lib.rs".bright_white()
+        );
+        println!("  {}", "pub async fn create_router_and_serve(".bright_cyan());
+        println!("  {}", "    listener: tokio::net::TcpListener,".bright_cyan());
+        println!("  {}", ") -> Result<(), Box<dyn std::error::Error>> {".bright_cyan());
+        println!("  {}", "    dotenvy::dotenv().ok();".bright_cyan());
+        println!("  {}", "    let app = Application::new()".bright_cyan());
+        println!("  {}", "        .with_web(routes::web::router())".bright_cyan());
+        println!("  {}", "        .with_api(routes::api::router());".bright_cyan());
+        println!("  {}", "    app.serve_listener(listener).await;".bright_cyan());
+        println!("  {}", "    Ok(())".bright_cyan());
+        println!("  {}", "}".bright_cyan());
+        println!();
+    }
     println!("  💡 Run desktop  : {}", "canting desktop:run".bright_cyan());
     println!("  💡 Build .exe   : {}", "canting desktop:build".bright_cyan());
+}
+
+fn ensure_desktop_lib_entrypoint(base: &Path) -> bool {
+    let lib_path = base.join("src/lib.rs");
+    if lib_path.exists() {
+        let content = fs::read_to_string(&lib_path).unwrap_or_default();
+        if content.contains("create_router_and_serve") {
+            println!(
+                "  {} {}",
+                "ℹ️ ".bright_blue(),
+                "src/lib.rs sudah memiliki create_router_and_serve — siap.".bright_blue()
+            );
+            return true;
+        }
+        return false;
+    }
+
+    let _ = fs::create_dir_all(base.join("src"));
+    let cargo_toml = fs::read_to_string(base.join("Cargo.toml")).unwrap_or_default();
+    let dotenv_line = if cargo_toml.contains("dotenvy") {
+        "    dotenvy::dotenv().ok();\n\n"
+    } else if cargo_toml.contains("dotenv") {
+        "    dotenv::dotenv().ok();\n\n"
+    } else {
+        ""
+    };
+    let mut router_chain = String::from("    let app = Application::new()");
+    if base.join("src/routes/web.rs").exists() {
+        router_chain.push_str("\n        .with_web(routes::web::router())");
+    }
+    if base.join("src/routes/api.rs").exists() {
+        router_chain.push_str("\n        .with_api(routes::api::router())");
+    }
+    router_chain.push(';');
+
+    let lib_rs = format!(
+        r#"pub mod app;
+pub mod routes;
+
+use pakem::prelude::*;
+
+/// Entrypoint router untuk Pakem Desktop Engine (`canting desktop:run`).
+pub async fn create_router_and_serve(
+    listener: tokio::net::TcpListener,
+) -> Result<(), Box<dyn std::error::Error>> {{
+{dotenv_line}{router_chain}
+
+    app.serve_listener(listener).await;
+    Ok(())
+}}
+"#
+    );
+    match fs::write(&lib_path, lib_rs) {
+        Ok(_) => {
+            println!(
+                "  {} {}",
+                "✅".green(),
+                format!("Generated {} (dengan create_router_and_serve)", lib_path.display())
+                    .bright_green()
+            );
+            true
+        }
+        Err(e) => {
+            println!("  {} Gagal membuat src/lib.rs: {}", "⚠️ ".yellow(), e);
+            false
+        }
+    }
 }
 
 /// Menambahkan entry `[[bin]] name = "desktop"` ke Cargo.toml proyek user.
@@ -243,41 +318,54 @@ fn inject_cargo_bin_entry(base: &Path) {
     }
 }
 
-/// Menambahkan dependensi `wry` ke Cargo.toml proyek user.
+/// Menambahkan dependensi `wry` dan `tao` ke Cargo.toml proyek user.
 fn inject_wry_dependency(base: &Path) {
     let cargo_path = base.join("Cargo.toml");
-    let Ok(content) = fs::read_to_string(&cargo_path) else {
+    let Ok(mut content) = fs::read_to_string(&cargo_path) else {
         return;
     };
 
-    if content.contains("wry") {
+    let has_wry = content.contains("wry");
+    let has_tao = content.contains("tao");
+    if has_wry && has_tao {
         println!(
             "  {} {}",
             "ℹ️ ".bright_blue(),
-            "wry dependency sudah ada — dilewati.".bright_blue()
+            "wry & tao dependency sudah ada — dilewati.".bright_blue()
         );
         return;
     }
 
+    let mut insert_block = String::new();
+    if !has_wry {
+        insert_block.push_str("\nwry = \"0.47\"");
+    }
+    if !has_tao {
+        insert_block.push_str("\ntao = \"0.30\"");
+    }
+
     // Sisipkan tepat setelah baris "[dependencies]"
-    let updated = if let Some(pos) = content.find("[dependencies]") {
+    content = if let Some(pos) = content.find("[dependencies]") {
         let insert_at = pos + "[dependencies]".len();
-        let mut s = content.clone();
-        s.insert_str(insert_at, "\nwry = \"0.47\"");
+        let mut s = content;
+        s.insert_str(insert_at, &insert_block);
         s
     } else {
-        // Tidak ada [dependencies] section — tambahkan di akhir
-        content + "\n[dependencies]\nwry = \"0.47\"\n"
+        format!("{}\n[dependencies]{}\n", content, insert_block)
     };
 
-    match fs::write(&cargo_path, updated) {
+    match fs::write(&cargo_path, content) {
         Ok(_) => println!(
             "  {} {}",
             "✅".green(),
-            "Ditambahkan wry = \"0.47\" ke [dependencies] Cargo.toml".bright_green()
+            "Ditambahkan wry/tao ke [dependencies] Cargo.toml".bright_green()
         ),
-        Err(e) => println!("  {} Gagal menambahkan wry: {}", "⚠️ ".yellow(), e),
+        Err(e) => println!("  {} Gagal menambahkan wry/tao: {}", "⚠️ ".yellow(), e),
     }
+}
+
+fn cargo_needs_desktop_feature(cargo_content: &str) -> bool {
+    cargo_content.contains("required-features") && cargo_content.contains("\"desktop\"")
 }
 
 pub fn run_desktop(port: u16) {
@@ -323,7 +411,11 @@ pub fn run_desktop(port: u16) {
         }
     }
 
-    let status = Command::new("cargo").args(["run", "--bin", "desktop"]).status();
+    let mut args = vec!["run", "--bin", "desktop"];
+    if cargo_needs_desktop_feature(&cargo_content) {
+        args.extend(["--features", "desktop"]);
+    }
+    let status = Command::new("cargo").args(&args).status();
     if let Err(e) = status {
         println!("{} Failed to launch desktop app: {}", "❌".red(), e);
     }
@@ -368,6 +460,9 @@ pub fn build_desktop(release: bool) {
     );
 
     let mut args = vec!["build", "--bin", "desktop"];
+    if cargo_needs_desktop_feature(&cargo_content) {
+        args.extend(["--features", "desktop"]);
+    }
     if release {
         args.push("--release");
     }

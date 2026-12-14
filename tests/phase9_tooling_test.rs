@@ -119,3 +119,76 @@ fn wp8_clean_crud_generator_passes_canting_lint_with_zero_findings() {
     }
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn wp7_phase10_lint_rules_l012_through_l017_and_clean_fixtures() {
+    let cfg = LintConfig::default();
+
+    // 1. Kode lama yang memicu L012..L017 dengan tingkat keparahan default Info
+    let bad_src = r#"use crate::app::prelude::*;
+
+/// Mengandung pola lama Phase 10.
+pub fn legacy_patterns(rows: Vec<Row>, raw_date: &str, term: &str) {
+    let only_digits: String = raw_date.chars().filter(|c| c.is_ascii_digit()).collect();
+    let _ = only_digits;
+
+    for r in rows {
+        let s = r.get("nomor_urut").and_then(|v| v.as_str());
+        let _ = s;
+    }
+
+    let mut max = 0;
+    for x in [1, 2, 3] {
+        if x > max { max = x; }
+    }
+
+    let parts: Vec<&str> = raw_date.split('/').collect();
+    let _ = parts;
+
+    let kw = format!("%{}%", term);
+    let _q = qb.where_raw("(a LIKE ? OR b LIKE ? OR c LIKE ?)", [kw.clone().into(), kw.clone().into(), kw.clone().into()]);
+}
+"#;
+    let findings = lint_source(Path::new("src/app/services/spj_service.rs"), bad_src, &cfg).unwrap();
+    let codes: Vec<&str> = findings.iter().map(|f| f.code).collect();
+    for expected in ["L012", "L013", "L014", "L015", "L016", "L017"] {
+        let found = findings.iter().find(|f| f.code == expected);
+        assert!(
+            found.is_some(),
+            "Aturan {} tidak terdeteksi. Temuan: {:?}",
+            expected,
+            codes
+        );
+        assert_eq!(found.unwrap().severity, Severity::Info);
+    }
+
+    // 2. Komentar pengecualian `// pakem:izinkan(L012)` bekerja
+    let exempt_src = r#"use crate::app::prelude::*;
+fn ok_exempt(s: String) -> String {
+    s.chars().filter(|c| c.is_ascii_digit()).collect() // pakem:izinkan(L012) contoh uji
+}
+"#;
+    let exempt_findings = lint_source(Path::new("src/app/services/ex.rs"), exempt_src, &cfg).unwrap();
+    assert!(!exempt_findings.iter().any(|f| f.code == "L012"));
+
+    // 3. Kode bersih memakai helper Phase 10 tidak memicu L012..L017
+    let clean_src = r#"use crate::app::prelude::*;
+
+/// Sudah memakai helper Phase 10.
+pub fn clean_patterns(rows: Vec<Row>, raw_date: String, term: String) -> i64 {
+    let _d = digits(&raw_date);
+    let _iso = date_iso(&raw_date);
+    let _s = Search::new(term).columns(["a", "b", "c"]);
+    rows.next_number("nomor_urut")
+}
+"#;
+    let clean_findings = lint_source(Path::new("src/app/services/clean.rs"), clean_src, &cfg).unwrap();
+    assert!(
+        !clean_findings.iter().any(|f| matches!(
+            f.code,
+            "L012" | "L013" | "L014" | "L015" | "L016" | "L017"
+        )),
+        "Kode bersih tidak boleh memicu L012..L017: {:?}",
+        clean_findings
+    );
+}
