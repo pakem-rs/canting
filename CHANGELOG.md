@@ -6,6 +6,14 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.5.1] - 2026-12-19
+
+### 🔄 Sinkronisasi Starter `canting new` ke `pakem v1.9.0` (Phase 10b)
+- **Update Versi Starter (`src/skeleton.rs`)**:
+  - Menyelaraskan dependensi starter `pakem` pada template `canting new` ke `pakem = "1.9.0"` (mengikuti rilis Phase 10b).
+
+---
+
 ## [1.5.0] - 2026-12-14
 
 ### ✨ Phase 10 — `canting lint` (`L012`–`L017`), `env:sync`, `number:seed`, & Tooling Ergonomi
