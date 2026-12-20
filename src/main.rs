@@ -13,6 +13,7 @@ mod env_sync;
 mod generator;
 mod key_generator;
 mod linter;
+mod manifest;
 mod migrator;
 mod number_seed;
 mod skeleton;
@@ -500,6 +501,20 @@ enum Commands {
         version: String,
     },
 
+    /// Generate AI-friendly pakem-manifest.json or pakem-manifest.md from the project
+    #[command(name = "manifest")]
+    Manifest {
+        /// Output file path (default: pakem-manifest.json or pakem-manifest.md)
+        #[arg(short, long)]
+        out: Option<String>,
+        /// Output format: json or md (default: json)
+        #[arg(short, long, default_value = "json")]
+        format: String,
+        /// Pretty-print JSON output
+        #[arg(long)]
+        pretty: bool,
+    },
+
     // ─── Desktop Compilation Engine ──────────────────────────────────────────
     /// Initialize desktop mode configurations (desktop.toml & src/bin/desktop.rs)
     #[command(name = "desktop:init", alias = "desktop:ini")]
@@ -804,6 +819,16 @@ fn main() {
             version,
         } => {
             generator::export_postman(&output, &name, &version);
+        }
+        Commands::Manifest {
+            out,
+            format,
+            pretty,
+        } => {
+            if let Err(e) = manifest::run_manifest(out.as_deref(), &format, pretty) {
+                eprintln!("{} {}", "❌ Error:".bold().red(), e);
+                std::process::exit(1);
+            }
         }
         Commands::DesktopInit {
             title,

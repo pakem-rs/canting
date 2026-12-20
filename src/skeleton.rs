@@ -177,7 +177,7 @@ name = "{}-server"
 path = "src/main.rs"
 
 [dependencies]
-pakem = {{ version = "1.9.1", default-features = false, features = ["api", "blade", "storage"] }}
+pakem = {{ version = "1.10.0", default-features = false, features = ["api", "blade", "storage"] }}
 tokio = {{ version = "1", features = ["rt-multi-thread", "macros", "signal"] }}
 axum = {{ version = "0.8", features = ["macros"] }}
 serde = {{ version = "1", features = ["derive"] }}

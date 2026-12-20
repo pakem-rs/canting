@@ -6,6 +6,16 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.6.0] - 2026-12-21
+
+### ✨ Subcommand `canting manifest` & Sinkronisasi Starter ke `pakem v1.10.0`
+- **Subcommand `canting manifest` (`src/manifest.rs`, `src/main.rs`)**:
+  - Menambahkan `canting manifest` (`--out`, `--format json|md`, `--pretty`) dengan validasi path relatif aman di dalam proyek untuk mengekspor `pakem-manifest.json` atau `pakem-manifest.md`.
+- **Sinkronisasi `canting new` (`src/skeleton.rs`, `Cargo.toml`)**:
+  - Memperbarui dependensi `pakem` ke `1.10.0`.
+
+---
+
 ## [1.5.2] - 2026-12-20
 
 ### 🔄 Sinkronisasi Starter ke `pakem v1.9.1` (Fix #26 & #27)
