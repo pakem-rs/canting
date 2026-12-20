@@ -6,6 +6,13 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.5.2] - 2026-12-20
+
+### 🔄 Sinkronisasi Starter ke `pakem v1.9.1` (Fix #26 & #27)
+- Memperbarui template `canting new` (`src/skeleton.rs`) ke `pakem = "1.9.1"`.
+
+---
+
 ## [1.5.1] - 2026-12-19
 
 ### 🔄 Sinkronisasi Starter `canting new` ke `pakem v1.9.0` (Phase 10b)
