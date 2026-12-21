@@ -9,11 +9,13 @@ mod audit;
 mod checker;
 mod cloner;
 mod desktop;
+mod doctor;
 mod env_sync;
 mod generator;
 mod key_generator;
 mod linter;
 mod manifest;
+mod mcp;
 mod migrator;
 mod number_seed;
 mod skeleton;
@@ -515,6 +517,43 @@ enum Commands {
         pretty: bool,
     },
 
+    /// Run read-only project diagnostics (cargo, env, blade, manifest, i18n, safety, flow)
+    #[command(name = "doctor")]
+    Doctor {
+        /// Project root directory (default: .)
+        #[arg(long, default_value = ".")]
+        path: String,
+        /// Output format: human, compact, or json (default: human)
+        #[arg(long, default_value = "human")]
+        format: String,
+        /// Treat warnings as exit code 1
+        #[arg(long)]
+        strict: bool,
+        /// Comma-separated check names to skip (cargo,env,blade,manifest,i18n,safety,flow)
+        #[arg(long)]
+        skip: Option<String>,
+        /// Relative path to pakem-manifest.json
+        #[arg(long, default_value = "pakem-manifest.json")]
+        manifest: String,
+    },
+
+    /// Start the read-only Pakem MCP stdio server for AI agents
+    #[command(name = "mcp")]
+    Mcp {
+        /// Project root directory (default: .)
+        #[arg(long, default_value = ".")]
+        root: String,
+        /// Relative path to pakem-manifest.json
+        #[arg(long, default_value = "pakem-manifest.json")]
+        manifest: String,
+        /// Maximum output payload bytes per response (4096..=262144, default: 65536)
+        #[arg(long, default_value_t = 65_536)]
+        max_output_bytes: usize,
+        /// Validate project root and manifest without starting stdio loop
+        #[arg(long)]
+        check_config: bool,
+    },
+
     // ─── Desktop Compilation Engine ──────────────────────────────────────────
     /// Initialize desktop mode configurations (desktop.toml & src/bin/desktop.rs)
     #[command(name = "desktop:init", alias = "desktop:ini")]
@@ -829,6 +868,85 @@ fn main() {
                 eprintln!("{} {}", "❌ Error:".bold().red(), e);
                 std::process::exit(1);
             }
+        }
+        Commands::Doctor {
+            path,
+            format,
+            strict,
+            skip,
+            manifest,
+        } => {
+            let fmt = match doctor::OutputFormat::parse(&format) {
+                Ok(f) => f,
+                Err(e) => {
+                    eprintln!("{} {}", "❌ Error:".bold().red(), e);
+                    std::process::exit(3);
+                }
+            };
+            let skip_vec = skip
+                .map(|s| s.split(',').map(|x| x.trim().to_string()).collect())
+                .unwrap_or_default();
+            let opts = doctor::DoctorOptions {
+                path: std::path::PathBuf::from(path),
+                format: fmt,
+                strict,
+                skip: skip_vec,
+                manifest,
+            };
+            match doctor::run_doctor(&opts) {
+                Ok(report) => match opts.format_output(&report) {
+                    Ok((output, code)) => {
+                        println!("{output}");
+                        std::process::exit(code);
+                    }
+                    Err(e) => {
+                        eprintln!("{} {}", "❌ Error:".bold().red(), e);
+                        std::process::exit(3);
+                    }
+                },
+                Err(e) => {
+                    eprintln!("{} {}", "❌ Error:".bold().red(), e);
+                    std::process::exit(3);
+                }
+            }
+        }
+        Commands::Mcp {
+            root,
+            manifest,
+            max_output_bytes,
+            check_config,
+        } => {
+            let cfg = mcp::McpServerConfig {
+                root: std::path::PathBuf::from(root),
+                manifest,
+                max_output_bytes,
+            };
+            let server = match mcp::McpServer::new(cfg) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("{} {}", "❌ Error:".bold().red(), e);
+                    std::process::exit(2);
+                }
+            };
+            let rt = tokio::runtime::Runtime::new()
+                .expect("Failed to start Tokio runtime for canting mcp");
+            rt.block_on(async move {
+                if check_config {
+                    match server.check_config().await {
+                        Ok(summary) => {
+                            eprintln!("{summary}");
+                            std::process::exit(0);
+                        }
+                        Err(e) => {
+                            eprintln!("{} {}", "❌ MCP check-config gagal:".bold().red(), e);
+                            std::process::exit(2);
+                        }
+                    }
+                } else if let Err(e) = server.serve_stdio().await {
+                    eprintln!("{} {}", "❌ MCP server error:".bold().red(), e);
+                    std::process::exit(2);
+                }
+            });
         }
         Commands::DesktopInit {
             title,

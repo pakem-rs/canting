@@ -6,6 +6,18 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.7.0] - 2026-12-22
+
+### ✨ `canting doctor` & Read-Only `canting mcp` Stdio Server
+- **Diagnostik Read-Only (`canting doctor`, `src/doctor/`)**:
+  - Menambahkan `canting doctor` (`--path`, `--format human|compact|json`, `--strict`, `--skip`, `--manifest`) dengan 7 pemeriksaan *read-only* (`cargo`, `env`, `blade`, `manifest`, `i18n`, `safety`, `flow`) serta redaksi nilai `.env` agar rahasia tidak pernah bocor.
+- **Read-Only MCP Stdio Server (`canting mcp`, `src/mcp/`)**:
+  - Menambahkan server JSON-RPC 2.0 `canting mcp` (`--root`, `--manifest`, `--max-output-bytes`, `--check-config`) lengkap dengan `SafeProjectRoot`, denylist file sensitif, cache manifest berbasis `Arc`/`RwLock` yang *mtime-aware*, 7 tool *read-only* (`pakem_status`, `pakem_list_routes`, `pakem_describe_route`, `pakem_list_requests`, `pakem_describe_request`, `pakem_list_slots`, `pakem_doctor`), dan 3 resource (`pakem://manifest/summary`, `pakem://manifest/json`, `pakem://doctor/latest`).
+- **Sinkronisasi Starter (`src/skeleton.rs`, `Cargo.toml`)**:
+  - Memperbarui dependensi `pakem` ke `1.11.1`.
+
+---
+
 ## [1.6.0] - 2026-12-21
 
 ### ✨ Subcommand `canting manifest` & Sinkronisasi Starter ke `pakem v1.10.0`
