@@ -6,6 +6,16 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.7.1] - 2026-12-22
+
+### 🐛 Perbaikan Issue #28 — Sinyal Env Var & Verifikasi Output `canting manifest`
+- **Manifest Export Reliability (`src/manifest.rs`)**:
+  - Meneruskan env var `PAKEM_EXPORT_MANIFEST`, `PAKEM_EXPORT_FORMAT`, dan `PAKEM_EXPORT_PRETTY` ke `cargo run --features pakem/manifest` serta memvalidasi keberadaan file output sebelum melaporkan sukses.
+- **Sinkronisasi Starter (`src/skeleton.rs`, `Cargo.toml`)**:
+  - Memperbarui dependensi `pakem` ke `1.11.2`.
+
+---
+
 ## [1.7.0] - 2026-12-22
 
 ### ✨ `canting doctor` & Read-Only `canting mcp` Stdio Server

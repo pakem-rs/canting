@@ -78,6 +78,9 @@ pub fn run_manifest(out: Option<&str>, format: &str, pretty: bool) -> Result<(),
 
     let status = Command::new("cargo")
         .args(&args)
+        .env("PAKEM_EXPORT_MANIFEST", &out_path)
+        .env("PAKEM_EXPORT_FORMAT", if is_md { "md" } else { "json" })
+        .env("PAKEM_EXPORT_PRETTY", if pretty { "1" } else { "0" })
         .status()
         .map_err(|e| format!("Gagal menjalankan `cargo run`: {e}"))?;
 
@@ -88,13 +91,18 @@ pub fn run_manifest(out: Option<&str>, format: &str, pretty: bool) -> Result<(),
         );
     }
 
-    if Path::new(&out_path).exists() {
-        println!(
-            "{} Manifest berhasil ditulis ke {}",
-            "✔".green().bold(),
-            out_path.bright_green()
-        );
+    if !Path::new(&out_path).exists() {
+        return Err(format!(
+            "Perintah `cargo run` selesai tanpa menghasilkan '{}'. Pastikan proyek memakai `pakem` >= 1.11.2 (atau `src/main.rs` menangani `--manifest`).",
+            out_path
+        ));
     }
+
+    println!(
+        "{} Manifest berhasil ditulis ke {}",
+        "✔".green().bold(),
+        out_path.bright_green()
+    );
 
     Ok(())
 }
