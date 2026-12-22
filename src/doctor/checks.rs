@@ -574,3 +574,147 @@ fn collect_files_bounded(dir: &Path, ext: &str, max_files: usize, out: &mut Vec<
         }
     }
 }
+
+/// Validasi header `compat.toml` (`kind == "pakem-compat-matrix"`, `schema_version == 1`).
+pub fn validate_compat_toml(raw: &str) -> Result<(), String> {
+    let parsed: toml::Value =
+        toml::from_str(raw).map_err(|e| format!("compat.toml tidak valid: {e}"))?;
+    let kind = parsed.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+    if kind != "pakem-compat-matrix" {
+        return Err(format!(
+            "Header compat.toml tidak valid: mengharapkan kind=\"pakem-compat-matrix\", mendapat \"{kind}\""
+        ));
+    }
+    let ver = parsed
+        .get("schema_version")
+        .and_then(|v| v.as_integer())
+        .unwrap_or(0);
+    if ver != 1 {
+        return Err(format!(
+            "Versi skema compat.toml tidak didukung: {ver} (didukung: 1)"
+        ));
+    }
+    Ok(())
+}
+
+/// Deteksi kebocoran feature `testing` pada `[dependencies]` produksi atau default `[features]`.
+pub fn check_testing_feature_leak(cargo_raw: &str, bag: &mut DiagnosticBag) {
+    let Ok(doc) = toml::from_str::<toml::Value>(cargo_raw) else {
+        return;
+    };
+    let leaked_in_deps = doc
+        .get("dependencies")
+        .and_then(|d| d.get("pakem"))
+        .and_then(|p| p.get("features"))
+        .and_then(|f| f.as_array())
+        .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some("testing")));
+
+    let leaked_in_default = doc
+        .get("features")
+        .and_then(|f| f.get("default"))
+        .and_then(|d| d.as_array())
+        .is_some_and(|arr| {
+            arr.iter().any(|v| {
+                matches!(v.as_str(), Some("testing") | Some("pakem/testing"))
+            })
+        });
+
+    if leaked_in_deps || leaked_in_default {
+        bag.push(
+            Diagnostic::error(
+                "DOC-E005",
+                "Feature `testing` aktif di dependensi produksi; pindahkan ke `[dev-dependencies]`.",
+            )
+            .with_context("cargo"),
+        );
+    }
+}
+
+/// Validasi `public/build/pakem-assets.json` (`kind == "pakem-asset-manifest"`).
+pub fn check_asset_manifest(root: &Path, bag: &mut DiagnosticBag) {
+    let path = root.join("public").join("build").join("pakem-assets.json");
+    if !path.is_file() {
+        return;
+    }
+    let Ok(raw) = fs::read_to_string(&path) else {
+        bag.push(
+            Diagnostic::error("DOC-E008", "Gagal membaca public/build/pakem-assets.json")
+                .with_context("assets"),
+        );
+        return;
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        bag.push(
+            Diagnostic::error("DOC-E008", "public/build/pakem-assets.json bukan JSON valid")
+                .with_context("assets"),
+        );
+        return;
+    };
+    let kind = val.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+    if kind != "pakem-asset-manifest" {
+        bag.push(
+            Diagnostic::error(
+                "DOC-E008",
+                format!(
+                    "Header pakem-assets.json tidak valid: mengharapkan kind=\"pakem-asset-manifest\", mendapat \"{kind}\""
+                ),
+            )
+            .with_context("assets"),
+        );
+        return;
+    }
+    if let Some(entries) = val.get("entries").and_then(|v| v.as_object()) {
+        for (key, entry) in entries {
+            if let Some(file) = entry.get("file").and_then(|v| v.as_str()) {
+                let target = root.join("public").join("build").join(file);
+                if !target.is_file() {
+                    bag.push(
+                        Diagnostic::warning(
+                            "DOC-W008",
+                            format!("Aset '{key}' menunjuk ke file yang tidak ada: {file}"),
+                        )
+                        .with_context("assets"),
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod compat_tests {
+    use super::*;
+
+    #[test]
+    fn compat_header_rejects_wrong_kind() {
+        assert!(validate_compat_toml("kind = \"pakem-app-manifest\"\nschema_version = 1\n").is_err());
+        assert!(validate_compat_toml("kind = \"pakem-compat-matrix\"\nschema_version = 1\n").is_ok());
+    }
+
+    #[test]
+    fn testing_feature_leak_emits_doc_e005_only_in_prod_deps() {
+        let mut bag_bad = DiagnosticBag::new();
+        let bad_toml = r#"
+[package]
+name = "demo"
+version = "0.1.0"
+[dependencies]
+pakem = { version = "1.11.2", features = ["testing"] }
+"#;
+        check_testing_feature_leak(bad_toml, &mut bag_bad);
+        assert!(bag_bad.items.iter().any(|d| d.code == "DOC-E005"));
+
+        let mut bag_ok = DiagnosticBag::new();
+        let ok_toml = r#"
+[package]
+name = "demo"
+version = "0.1.0"
+[dependencies]
+pakem = { version = "1.11.2", features = ["api"] }
+[dev-dependencies]
+pakem = { version = "1.11.2", features = ["testing"] }
+"#;
+        check_testing_feature_leak(ok_toml, &mut bag_ok);
+        assert!(bag_ok.items.is_empty());
+    }
+}

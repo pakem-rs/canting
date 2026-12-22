@@ -6,6 +6,18 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.8.0] - 2026-12-23
+
+### ✨ Phase 12 — `canting assets build` & Validator `compat.toml` / `testing` Leak
+- **Pure-Rust Asset Pipeline (`canting assets build`, `src/assets.rs`)**:
+  - Menambahkan `canting assets build [--in] [--out] [--manifest] [--prefix] [--clean]` (SHA-256 12-hex, SRI `sha384-`, penulisan atomik `pakem-assets.json` dengan `kind: "pakem-asset-manifest"`, skip dotfile/`.rs`/`.toml`/`.map`/`node_modules`, symlink escape guard).
+- **Doctor Compat & Guard Checks (`src/doctor/checks.rs`)**:
+  - Menambahkan `validate_compat_toml` (`kind = "pakem-compat-matrix"`), `check_testing_feature_leak` (`DOC-E005`), dan `check_asset_manifest` (`DOC-E008`/`DOC-W008`).
+- **Sinkronisasi Starter (`src/skeleton.rs`, `Cargo.toml`)**:
+  - Memperbarui dependensi `pakem` ke `1.12.0`.
+
+---
+
 ## [1.7.1] - 2026-12-22
 
 ### 🐛 Perbaikan Issue #28 — Sinyal Env Var & Verifikasi Output `canting manifest`

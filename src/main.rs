@@ -5,6 +5,7 @@ use std::fs;
 use std::path::Path;
 
 mod ai_context;
+mod assets;
 mod audit;
 mod checker;
 mod cloner;
@@ -34,6 +35,28 @@ mod upgrader;
 struct CantingCli {
     #[command(subcommand)]
     command: Commands,
+}
+
+#[derive(Subcommand)]
+enum AssetsAction {
+    /// Hash-bust static files and write pakem-assets.json (kind: pakem-asset-manifest)
+    Build {
+        /// Input assets directory
+        #[arg(long = "in", default_value = "resources/assets")]
+        input: String,
+        /// Output build directory
+        #[arg(long = "out", default_value = "public/build")]
+        output: String,
+        /// Manifest filename inside output directory
+        #[arg(long, default_value = "pakem-assets.json")]
+        manifest: String,
+        /// Public URL prefix
+        #[arg(long, default_value = "/build")]
+        prefix: String,
+        /// Remove stale hashed files inside <out>/assets/
+        #[arg(long)]
+        clean: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -554,6 +577,13 @@ enum Commands {
         check_config: bool,
     },
 
+    /// Build hash-busted static assets and generate pakem-assets.json
+    #[command(name = "assets")]
+    Assets {
+        #[command(subcommand)]
+        action: AssetsAction,
+    },
+
     // ─── Desktop Compilation Engine ──────────────────────────────────────────
     /// Initialize desktop mode configurations (desktop.toml & src/bin/desktop.rs)
     #[command(name = "desktop:init", alias = "desktop:ini")]
@@ -948,6 +978,38 @@ fn main() {
                 }
             });
         }
+        Commands::Assets { action } => match action {
+            AssetsAction::Build {
+                input,
+                output,
+                manifest,
+                prefix,
+                clean,
+            } => {
+                let opts = assets::AssetBuildOptions {
+                    input_dir: std::path::PathBuf::from(input),
+                    output_dir: std::path::PathBuf::from(output),
+                    manifest_name: manifest,
+                    public_prefix: prefix,
+                    clean,
+                };
+                match assets::build_assets(&opts) {
+                    Ok(summary) => {
+                        let kib = (summary.total_bytes as f64) / 1024.0;
+                        println!(
+                            "✔ Built {} assets ({:.1} KiB) -> {}",
+                            summary.count,
+                            kib,
+                            summary.manifest_path.display()
+                        );
+                    }
+                    Err(e) => {
+                        eprintln!("{} {}", "❌ Error:".bold().red(), e);
+                        std::process::exit(1);
+                    }
+                }
+            }
+        },
         Commands::DesktopInit {
             title,
             width,

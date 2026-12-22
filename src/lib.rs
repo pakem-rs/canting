@@ -1,4 +1,5 @@
 pub mod ai_context;
+pub mod assets;
 pub mod audit;
 pub mod checker;
 pub mod cloner;
