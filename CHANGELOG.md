@@ -6,6 +6,17 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.9.0] - 2026-12-25
+
+### ✨ Generator Modul Atomik (`canting make:module`)
+- **CLI Generator (`src/module_gen.rs`, `src/lib.rs`, `src/main.rs`)**:
+  - Menambahkan `canting make:module <feature> [--mode dto|dynamic] [--force]` untuk menghasilkan struktur `src/modules/<feature>/{mod.rs,dto.rs,controller.rs,service.rs}` dengan komentar rustdoc dwibahasa (Indonesia + English).
+  - Mendukung `--mode dto` (Metode A: Typed DTO + Hybrid `JsonMap`) dan `--mode dynamic` (Metode B: `PakemData` + `raw_chunks`), serta menolak menimpa file yang ada tanpa `--force`.
+- **Sinkronisasi Starter (`src/skeleton.rs`, `Cargo.toml`)**:
+  - Memperbarui dependensi `pakem` ke `1.13.0`.
+
+---
+
 ## [1.8.0] - 2026-12-23
 
 ### ✨ Phase 12 — `canting assets build` & Validator `compat.toml` / `testing` Leak

@@ -18,6 +18,7 @@ mod linter;
 mod manifest;
 mod mcp;
 mod migrator;
+mod module_gen;
 mod number_seed;
 mod skeleton;
 mod switcher;
@@ -209,6 +210,19 @@ enum Commands {
     MakeMigration {
         /// Description of the migration (e.g., create_posts_table)
         name: String,
+    },
+
+    /// Generate an atomic feature module (src/modules/<feature>/{mod,dto,controller,service}.rs)
+    #[command(name = "make:module")]
+    MakeModule {
+        /// Feature name (snake_case or PascalCase)
+        name: String,
+        /// Payload mode: dto (Method A) or dynamic (Method B PakemData)
+        #[arg(long, default_value = "dto")]
+        mode: String,
+        /// Overwrite existing files if present
+        #[arg(long)]
+        force: bool,
     },
 
     /// Generate a full CRUD setup (Model, Controller, Migration, Views)
@@ -688,6 +702,15 @@ fn run_cli() {
             let _ = std::fs::create_dir_all("src/app/filters");
             let _ = std::fs::write(&path, content);
             println!("✔ Filter dibuat: {}", path);
+        }
+        Commands::MakeModule { name, mode, force } => {
+            match module_gen::generate_module(Path::new("."), &name, &mode, force) {
+                Ok(dir) => println!("✔ Modul atomik dibuat: {dir}"),
+                Err(e) => {
+                    eprintln!("{} {}", "❌ Error:".bold().red(), e);
+                    std::process::exit(1);
+                }
+            }
         }
         Commands::MakeService { name } => {
             let plural = format!("{}s", name.to_lowercase());

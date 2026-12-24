@@ -11,6 +11,7 @@ pub mod key_generator;
 pub mod linter;
 pub mod mcp;
 pub mod migrator;
+pub mod module_gen;
 pub mod number_seed;
 pub mod skeleton;
 pub mod switcher;
