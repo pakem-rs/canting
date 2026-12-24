@@ -362,8 +362,8 @@ use serde_json::json;
 //                        WELCOME CONTROLLER
 // Controller halaman utama aplikasi Pakem.
 // Mendukung Dual-Mode Response:
-// 1. Browser Request (Accept: text/html) -> Mengembalikan Dashboard HTML modern ala Laravel.
-// 2. API / cURL Request (Accept: application/json atau ?format=json) -> Mengembalikan JSON ala Lumen!
+// 1. Browser Request (Accept: text/html) -> Mengembalikan Dashboard HTML modern Pakem.
+// 2. API / cURL Request (Accept: application/json atau ?format=json) -> Mengembalikan JSON terstruktur.
 
 pub struct WelcomeController;
 
@@ -387,7 +387,7 @@ impl WelcomeController {
         if wants_json {
             return axum::Json(json!({
                 "name": "Pakem Framework",
-                "tagline": "Look like Laravel, Run at Rust Speed",
+                "tagline": "Simple Conventions, Native Rust Speed, Safe for the AI Era",
                 "version": "1.0.1",
                 "rust_edition": "2021",
                 "engine": "Axum 0.7 + Tokio Async",
@@ -408,7 +408,7 @@ impl WelcomeController {
 
         // 2. Jika diakses via Web Browser biasa, render Blade HTML Dashboard
         req.view("welcome")
-            .with("title", "Pakem Framework - Look like Laravel, Run at Rust Speed")
+            .with("title", "Pakem Framework — Native Rust Full-Stack")
             .with("app_name", "Pakem Framework")
             .with("version", "0.3.0")
             .with("rust_edition", "2021")
@@ -619,7 +619,7 @@ async fn api_v1_index(req: Request) -> PakemResult {
 "#;
     fs::write(base.join("resources/views/layouts/app.blade.rs"), layout).ok();
 
-    // 12. resources/views/welcome.blade.rs (Laravel / Lumen Backend Homepage)
+    // 12. resources/views/welcome.blade.rs (Pakem Homepage)
     let welcome = r#"@extends('layouts.app')
 
 @section('content')
@@ -636,7 +636,7 @@ async fn api_v1_index(req: Request) -> PakemResult {
                 <span>Pakem v{{ version }} • High-Performance Rust Backend Engine</span>
             </div>
             <h1 class="text-5xl md:text-7xl font-extrabold tracking-tight text-white mb-6 heading-font leading-tight">
-                The <span class="bg-clip-text text-transparent bg-gradient-to-r from-indigo-400 via-purple-300 to-pink-400">Elegance</span> of Laravel.<br>
+                The <span class="bg-clip-text text-transparent bg-gradient-to-r from-indigo-400 via-purple-300 to-pink-400">Simplicity</span> of Pakem.<br>
                 The <span class="text-white underline decoration-indigo-500 decoration-wavy decoration-2">Raw Speed</span> of Rust.
             </h1>
             <p class="text-lg md:text-xl text-slate-400 max-w-3xl mx-auto mb-10 leading-relaxed">
@@ -653,7 +653,7 @@ async fn api_v1_index(req: Request) -> PakemResult {
             </div>
         </div>
 
-        <!-- Telemetry Status Grid (Laravel / Lumen Health Badges) -->
+        <!-- Telemetry Status Grid (Pakem Health Badges) -->
         <div class="mt-14 grid grid-cols-2 md:grid-cols-4 gap-4">
             <div class="glass-card rounded-2xl p-5 text-left">
                 <div class="text-slate-400 text-xs font-semibold uppercase tracking-wider mb-1">Framework Version</div>
@@ -837,7 +837,7 @@ async fn api_v1_index(req: Request) -> PakemResult {
                 </div>
                 <h3 class="text-xl font-bold text-white heading-font mb-2">Active Record Models</h3>
                 <p class="text-slate-400 text-sm leading-relaxed mb-4">
-                    Tulis model database semudah di Laravel Eloquent dengan makro sakti <code class="mono-font bg-slate-900 text-indigo-300 px-1 rounded">#[derive(PakemModel)]</code>. Otomatis menyediakan <code class="mono-font text-indigo-300">all()</code>, <code class="mono-font text-indigo-300">find(id)</code>, dan CRUD.
+                    Tulis model database dengan mudah menggunakan makro <code class="mono-font bg-slate-900 text-indigo-300 px-1 rounded">#[derive(PakemModel)]</code>. Otomatis menyediakan <code class="mono-font text-indigo-300">all()</code>, <code class="mono-font text-indigo-300">find(id)</code>, dan CRUD.
                 </p>
                 <a href="https://github.com/pakem-rs/framework#models" target="_blank" class="text-xs font-semibold text-purple-400 hover:text-purple-300 flex items-center gap-1">
                     Pelajari Makro Model <span>&rarr;</span>
@@ -1058,7 +1058,7 @@ use serde::{Serialize, Deserialize};
 use pakem::prelude::*;
 
 //                            USER MODEL
-// Di Laravel, ini adalah class Eloquent (`User extends Model`).
+// Di Pakem, struct model (`User`) diturunkan dari `#[derive(PakemModel)]`.
 // Cukup tambahkan `#[derive(PakemModel)]` untuk mendapatkan fungsi CRUD otomatis:
 // `User::find(id)`, `User::all()`, dll.
 #[derive(Debug, Serialize, Deserialize, Clone, Default, PakemModel)]
@@ -1086,7 +1086,7 @@ impl User {
     let readme = format!(
         r#"# ⚡ Welcome to Your Pakem Backend Application: {}
 
-Selamat! Anda telah berhasil menginisialisasi project baru dengan **Pakem Framework** — Web & RESTful API framework modern berbasis Rust (Axum 0.7 & Tokio Async) yang memadukan kecepatan komputasi sistem Rust dengan elegansi dan ergonomi sintaks **Laravel** dan **Lumen**.
+Selamat! Anda telah berhasil menginisialisasi project baru dengan **Pakem Framework** — Web & RESTful API framework modern berbasis Rust (Axum & Tokio Async) dengan konvensi sederhana, keamanan kuat, dan siap untuk sistem on-premise maupun era AI.
 
 ---
 
@@ -1099,7 +1099,7 @@ cargo run
 ```
 
 Akses di browser atau API client Anda:
-- 🌐 **Web Dashboard (Laravel Style)**: [http://127.0.0.1:8000](http://127.0.0.1:8000)
+- 🌐 **Web Dashboard (Pakem UI)**: [http://127.0.0.1:8000](http://127.0.0.1:8000)
 - ⚡ **Lumen-Style Headless JSON Spec**:
   ```bash
   curl -H "Accept: application/json" http://127.0.0.1:8000/

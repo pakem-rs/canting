@@ -29,7 +29,7 @@ mod upgrader;
     name = "canting",
     author,
     version,
-    about = "⚡ Canting CLI — The Artisan of Pakem Framework. Build fast, build beautiful.",
+    about = "⚡ Canting CLI — The official Pakem Framework toolchain. Build fast, build safely.",
     long_about = None
 )]
 struct CantingCli {
@@ -532,12 +532,24 @@ enum Commands {
         /// Output file path (default: pakem-manifest.json or pakem-manifest.md)
         #[arg(short, long)]
         out: Option<String>,
-        /// Output format: json or md (default: json)
+        /// Output format: json or markdown (default: json)
         #[arg(short, long, default_value = "json")]
         format: String,
         /// Pretty-print JSON output
         #[arg(long)]
         pretty: bool,
+        /// Include module stability tiers (stable/beta/experimental) from STABILITY.md
+        #[arg(long)]
+        with_stability: bool,
+        /// Include read-only canting doctor summary (errors, warnings, strict_ok, check IDs)
+        #[arg(long)]
+        with_doctor: bool,
+        /// Include latest 1-2 entries from CHANGELOG.md
+        #[arg(long)]
+        with_changelog: bool,
+        /// Alias for `--format markdown` (compact AI-ready context snapshot)
+        #[arg(long)]
+        context: bool,
     },
 
     /// Run read-only project diagnostics (cargo, env, blade, manifest, i18n, safety, flow)
@@ -617,6 +629,22 @@ enum Commands {
 }
 
 fn main() {
+    let handle = std::thread::Builder::new()
+        .name("canting-main".to_string())
+        .stack_size(8 * 1024 * 1024)
+        .spawn(run_cli);
+
+    match handle {
+        Ok(h) => {
+            if let Err(err) = h.join() {
+                std::panic::resume_unwind(err);
+            }
+        }
+        Err(_) => run_cli(),
+    }
+}
+
+fn run_cli() {
     upgrader::cleanup_old_binary();
     let args = CantingCli::parse();
 
@@ -893,8 +921,21 @@ fn main() {
             out,
             format,
             pretty,
+            with_stability,
+            with_doctor,
+            with_changelog,
+            context,
         } => {
-            if let Err(e) = manifest::run_manifest(out.as_deref(), &format, pretty) {
+            let opts = manifest::ManifestOptions {
+                out: out.as_deref(),
+                format: &format,
+                pretty,
+                with_stability,
+                with_doctor,
+                with_changelog,
+                context,
+            };
+            if let Err(e) = manifest::run_manifest_with_options(&opts) {
                 eprintln!("{} {}", "❌ Error:".bold().red(), e);
                 std::process::exit(1);
             }

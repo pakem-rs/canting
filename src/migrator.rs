@@ -7,7 +7,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
-/// Helper untuk menyelesaikan URL database dari .env (mendukung DATABASE_URL maupun DB_* ala Laravel)
+/// Helper untuk menyelesaikan URL database dari .env (mendukung DATABASE_URL maupun DB_*)
 pub fn resolve_database_url() -> Result<(String, String), String> {
     dotenv::dotenv().ok();
 

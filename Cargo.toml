@@ -2,12 +2,13 @@
 name = "canting"
 version = "1.8.0"
 edition = "2024"
-description = "The official Artisan-like CLI toolchain for Pakem Framework"
+rust-version = "1.85"
+description = "The official CLI toolchain for Pakem Framework (scaffolding, diagnostics, and AI manifest)"
 license = "MIT"
 repository = "https://github.com/pakem-rs/canting"
 homepage = "https://pakem.my.id"
 readme = "README.md"
-keywords = ["pakem", "canting", "cli", "artisan", "laravel"]
+keywords = ["pakem", "canting", "cli", "toolchain", "rust"]
 categories = ["command-line-utilities", "development-tools"]
 
 [dependencies]

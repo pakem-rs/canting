@@ -36,7 +36,7 @@ pub fn generate_random_32_bytes() -> [u8; 32] {
     bytes
 }
 
-/// Menghasilkan string APP_KEY baru sesuai format (base64 ala Laravel atau hex)
+/// Menghasilkan string APP_KEY baru sesuai format (base64 standar Pakem atau hex)
 pub fn generate_key_string(cipher: &str) -> String {
     let bytes = generate_random_32_bytes();
     match cipher.to_lowercase().as_str() {

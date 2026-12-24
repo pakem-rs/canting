@@ -175,7 +175,7 @@ fn run_cargo_streaming(args: &[&str], spinner_label: &str, composer_mode: bool) 
 pub fn run_upgrade(cli_only: bool, project_only: bool, local_path: Option<String>) {
     print_cli_header(
         "CANTING TOOLCHAIN UPGRADE ENGINE",
-        "Look like Laravel, Run at Rust Speed — Self-Updater & Tooling Suite",
+        "Pakem Framework — Self-Updater & Tooling Suite",
     );
 
     println!("  • Current CLI Version : {}", format!("v{}", env!("CARGO_PKG_VERSION")).bright_cyan().bold());

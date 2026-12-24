@@ -8,7 +8,7 @@ pub fn generate_agents_md(app_name: &str) -> String {
         r#"# 🤖 Pakem Framework — Developer & AI Agent Guidelines ({app_name})
 
 > **Visi Inti Pakem:**  
-> *"Look like Laravel, Run at Rust Speed. Cuantik, elegan, tercepat, dan menghadirkan pengalaman pengembangan (Developer Experience) paling menyenangkan di dunia backend."*
+> *"Pakem Framework — Konvensi Sederhana, Kecepatan Native Rust, Aman untuk Era AI."*
 
 Dokumen ini adalah pedoman mutlak (**Rules & Standards**) bagi seluruh AI Agent (Antigravity, Cursor, Copilot, Claude Code, ChatGPT, dsb.) dan developer yang menulis, mengedit, atau melakukan maintenance kode pada proyek **{app_name}**.
 
@@ -16,7 +16,7 @@ Dokumen ini adalah pedoman mutlak (**Rules & Standards**) bagi seluruh AI Agent 
 
 ## 🏛️ 1. Prinsip Utama Desain Kode
 
-1. **Laravel Elegance**: Sintaks harus ekspresif, ringkas, bersih (*human-readable*), dan deklaratif. Hindari kode bertele-tele (*boilerplate*) yang menghambat kecepatan berpikir developer.
+1. **Pakem Clarity**: Sintaks harus ekspresif, ringkas, bersih (*human-readable*), dan deklaratif. Hindari kode bertele-tele (*boilerplate*) yang menghambat kecepatan berpikir developer.
 2. **Rust Raw Speed & Safety**: Menggunakan Tokio async runtime, Axum engine, dan zero-cost abstractions tanpa Garbage Collector.
 3. **Batteries-Included**: ORM, Blade view engine, autentikasi, router, WebSocket, scheduler, dan background job queue sudah terintegrasi secara harmonis.
 
@@ -97,7 +97,7 @@ Dokumen ini adalah pedoman mutlak (**Rules & Standards**) bagi seluruh AI Agent 
    }}
    ```
 2. **Fluent Query Builder**:
-   Gunakan query builder yang lancar ala Laravel:
+   Gunakan query builder deklaratif milik Pakem:
    ```rust
    let active_items = Product::query(req.db())
        .where_eq("is_active", true)
@@ -341,7 +341,7 @@ Ketika mengembangkan aplikasi dengan bantuan AI Agent (Antigravity, Cursor, Copi
 
 ---
 
-*Pakem Framework: Keringat performa Rust di balik keindahan dan kemudahan Laravel.*
+*Pakem Framework: Konvensi sederhana dengan ketelitian canting dan kecepatan native Rust.*
 "#,
         app_name = app_name
     )
@@ -351,7 +351,7 @@ Ketika mengembangkan aplikasi dengan bantuan AI Agent (Antigravity, Cursor, Copi
 pub fn generate_cursorrules(app_name: &str) -> String {
     format!(
         r#"# Cursor Rules for Pakem Framework ({app_name})
-# Philosophy: "Look like Laravel, Run at Rust Speed"
+# Philosophy: "Pakem Framework — Simple Conventions, Native Rust Speed, Safe for the AI Era"
 
 ## Core Controller Rules
 - ALWAYS use a single parameter for controllers: `req: Request` from `pakem::prelude::*`.
@@ -395,7 +395,7 @@ pub fn generate_copilot_instructions(app_name: &str) -> String {
     format!(
         r#"# GitHub Copilot Instructions for {app_name} (Pakem Framework)
 
-You are an expert Pakem Framework developer. Pakem is an enterprise Rust web framework that combines Laravel's DX and elegance with Rust's raw speed and memory safety.
+You are an expert Pakem Framework developer. Pakem is a full-stack, on-premise-ready Rust web framework with simple conventions, strong safety, and AI-era tooling. Use Pakem's canonical Rust APIs (`Request`, `PakemResult`, `PakemModel`) directly.
 
 ## Architectural Mandates
 1. **Controllers**:

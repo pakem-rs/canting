@@ -76,7 +76,7 @@ canting watch
 
 ---
 
-### 3. Artisan-Style Generators (`make:*`)
+### 3. Generator Scaffolding (`make:*`)
 
 Bebaskan diri Anda dari penulisan *boilerplate* manual:
 

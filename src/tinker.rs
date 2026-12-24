@@ -15,7 +15,7 @@ pub async fn run() {
     println!("{}", "   ⚡ Pakem Framework — Interactive Tinker Shell (REPL)   ".cyan().bold());
     println!("{}", "=========================================================".cyan());
 
-    // Coba hubungkan ke basis data aktif dari .env (mendukung DATABASE_URL maupun DB_* ala Laravel)
+    // Coba hubungkan ke basis data aktif dari .env (mendukung DATABASE_URL maupun DB_*)
     let pool = match crate::migrator::resolve_database_url() {
         Ok((db_url, _)) => match DatabasePool::connect(&db_url).await {
             Ok(p) => {
