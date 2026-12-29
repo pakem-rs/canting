@@ -6,6 +6,19 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.10.0] - 2026-12-29
+
+### ✨ `canting manifest` Context Flags & Auto-Detect Driver `.env` di `canting serve`
+- **Perluasan `canting manifest` (`src/manifest.rs`, `src/main.rs`)**:
+  - Menambahkan flag opsional backward-compatible (`schema_version = 1`): `--with-stability`, `--with-doctor`, `--with-changelog`, serta `--format markdown` / alias `--context`.
+  - Menambahkan peringatan & field `routes_note` saat `routes == []` (registrasi manual via `Router::new().get(...)`), serta stack `8 MiB` pada `fn main()` untuk mencegah stack overflow CLI debug di Windows.
+- **Auto-Detect Driver `.env` (`src/generator.rs`)**:
+  - `canting serve` dan `canting watch` otomatis mendeteksi `DB_CONNECTION` / `DATABASE_URL` dari `.env` untuk melewati driver DB yang tidak dipakai bila `default` di `Cargo.toml` memuat banyak driver.
+- **MSRV & Sinkronisasi (`Cargo.toml`, `README.md`)**:
+  - Menetapkan `rust-version = "1.85"`, membersihkan identitas CLI ke terminologi mandiri Pakem, dan menyinkronkan dependensi `pakem` ke `1.14.0`.
+
+---
+
 ## [1.9.0] - 2026-12-25
 
 ### ✨ Generator Modul Atomik (`canting make:module`)
