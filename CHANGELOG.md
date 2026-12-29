@@ -6,6 +6,15 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.11.1] - 2026-12-30
+
+### 🐛 Perbaikan `.env` Saat `canting new`
+- **Fallback `.env.example` di `apply_db_config_to_project` (`src/skeleton.rs`)**:
+  - Menyalin `.env.example` ke `.env` terlebih dahulu ketika hasil clone starter belum memiliki `.env` (termasuk untuk pilihan `sqlite`), sehingga seluruh kunci konfigurasi (`APP_*`, `AUTH_*`, `MONITOR_*`, `LOG_*`, `SESSION_*`, `JWT_*`, dll.) tetap utuh saat konfigurasi `DB_*` disisipkan.
+  - Menambahkan fallback membaca `.env.example` bila `.env` belum ada atau kosong serta unit test regresi `test_apply_db_config_copies_env_example_when_env_missing`.
+
+---
+
 ## [1.11.0] - 2026-12-30
 
 ### ✨ Pemangkasan Dependensi & Dispatcher Tipis `canting-thin`

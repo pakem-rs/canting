@@ -1478,6 +1478,14 @@ fn upsert_env_db_keys(raw: &str, setup: &DbSetupOptions) -> String {
 
 /// Terapkan pilihan database (`Cargo.toml`, `.env`, `.env.example`) ke direktori proyek baru.
 pub fn apply_db_config_to_project(base: &Path, setup: &DbSetupOptions) {
+    let env_path = base.join(".env");
+    let example_path = base.join(".env.example");
+
+    // Pastikan `.env` selalu diinisialisasi dari `.env.example` bila hasil clone starter belum memiliki `.env`.
+    if !env_path.exists() && example_path.exists() {
+        let _ = fs::copy(&example_path, &env_path);
+    }
+
     if setup.db_type == "sqlite" {
         return;
     }
@@ -1500,10 +1508,14 @@ pub fn apply_db_config_to_project(base: &Path, setup: &DbSetupOptions) {
 
     // 2. Perbarui .env dan .env.example dengan DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD=
     for env_file in [".env", ".env.example"] {
-        let env_path = base.join(env_file);
-        let existing = fs::read_to_string(&env_path).unwrap_or_default();
+        let target_path = base.join(env_file);
+        let existing = fs::read_to_string(&target_path)
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| fs::read_to_string(&example_path).ok())
+            .unwrap_or_default();
         let updated = upsert_env_db_keys(&existing, setup);
-        let _ = fs::write(&env_path, updated);
+        let _ = fs::write(&target_path, updated);
     }
 
     // 3. Hapus file database.sqlite bawaan bila memilih DB server eksternal
@@ -1550,6 +1562,44 @@ mod db_setup_tests {
         assert!(env.contains("DB_DATABASE=DBSIMRS"));
         assert!(env.contains("DB_USERNAME=sa"));
         assert!(env.contains("DB_PASSWORD=\n"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_apply_db_config_copies_env_example_when_env_missing() {
+        let tmp = std::env::temp_dir().join(format!("canting_env_missing_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(
+            tmp.join("Cargo.toml"),
+            "[features]\ndefault = [\"sqlite\"]\n",
+        )
+        .unwrap();
+        fs::write(
+            tmp.join(".env.example"),
+            "APP_NAME=Pakem\nAPP_ENV=local\nAPP_PORT=8000\nDB_CONNECTION=sqlite\nDB_DATABASE=./database.sqlite\nSESSION_LIFETIME=120\n",
+        )
+        .unwrap();
+
+        let setup = DbSetupOptions {
+            db_type: "mysql".to_string(),
+            host: "127.0.0.1".to_string(),
+            port: "3306".to_string(),
+            database: "db_kospin_quarta".to_string(),
+            username: "root".to_string(),
+        };
+        apply_db_config_to_project(&tmp, &setup);
+
+        let env = fs::read_to_string(tmp.join(".env")).unwrap();
+        assert!(env.contains("APP_NAME=Pakem"));
+        assert!(env.contains("APP_ENV=local"));
+        assert!(env.contains("APP_PORT=8000"));
+        assert!(env.contains("SESSION_LIFETIME=120"));
+        assert!(env.contains("DB_CONNECTION=mysql"));
+        assert!(env.contains("DB_DATABASE=db_kospin_quarta"));
+        assert!(env.contains("DB_USERNAME=root"));
+        assert!(!env.contains("DB_CONNECTION=sqlite"));
 
         let _ = fs::remove_dir_all(&tmp);
     }
