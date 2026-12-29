@@ -65,6 +65,95 @@ fn print_hint(msg: &str) {
 //  SERVER COMMANDS
 // ─────────────────────────────────────────────────────────────────────────────
 
+fn normalize_db_driver(raw: &str) -> Option<&'static str> {
+    match raw.trim().trim_matches('"').trim_matches('\'').to_ascii_lowercase().as_str() {
+        "sqlite" | "sqlite3" => Some("sqlite"),
+        "postgres" | "postgresql" | "pgsql" => Some("postgres"),
+        "mysql" | "mariadb" => Some("mysql"),
+        "mssql" | "sqlserver" | "sql_server" => Some("mssql"),
+        _ => None,
+    }
+}
+
+fn parse_env_driver(env_raw: &str) -> Option<&'static str> {
+    let mut db_url: Option<&str> = None;
+    for line in env_raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let Some((key, val)) = trimmed.split_once('=') else {
+            continue;
+        };
+        let k = key.trim();
+        let v = val.trim().trim_matches('"').trim_matches('\'');
+        if k == "DB_CONNECTION" && !v.is_empty() {
+            return normalize_db_driver(v);
+        }
+        if k == "DATABASE_URL" && !v.is_empty() {
+            db_url = Some(v);
+        }
+    }
+    let url = db_url?.to_ascii_lowercase();
+    if url.starts_with("sqlite:") {
+        Some("sqlite")
+    } else if url.starts_with("postgres://") || url.starts_with("postgresql://") {
+        Some("postgres")
+    } else if url.starts_with("mysql://") {
+        Some("mysql")
+    } else if url.starts_with("sqlserver://") || url.contains("server=") {
+        Some("mssql")
+    } else {
+        None
+    }
+}
+
+fn detect_env_driver_feature(env_raw: &str, cargo_raw: &str) -> (Option<&'static str>, bool) {
+    let Ok(doc) = cargo_raw.parse::<toml::Value>() else {
+        return (None, false);
+    };
+
+    let warn_pakem_default = doc
+        .get("dependencies")
+        .and_then(|d| d.get("pakem"))
+        .and_then(|p| p.as_table())
+        .is_some_and(|tbl| {
+            tbl.get("default-features")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true)
+        });
+
+    let Some(driver) = parse_env_driver(env_raw) else {
+        return (None, warn_pakem_default);
+    };
+
+    let Some(features) = doc.get("features").and_then(|f| f.as_table()) else {
+        return (None, warn_pakem_default);
+    };
+
+    let Some(default_list) = features.get("default").and_then(|d| d.as_array()) else {
+        return (None, warn_pakem_default);
+    };
+
+    let all_known_drivers = default_list.iter().all(|v| {
+        v.as_str()
+            .and_then(normalize_db_driver)
+            .is_some()
+    });
+
+    if default_list.len() > 1 && all_known_drivers && features.contains_key(driver) {
+        (Some(driver), warn_pakem_default)
+    } else {
+        (None, warn_pakem_default)
+    }
+}
+
+fn resolve_serve_driver_feature() -> (Option<&'static str>, bool) {
+    let env_raw = fs::read_to_string(".env").unwrap_or_default();
+    let cargo_raw = fs::read_to_string("Cargo.toml").unwrap_or_default();
+    detect_env_driver_feature(&env_raw, &cargo_raw)
+}
+
 fn build_cargo_server_command(args: &[&str], host: Option<&str>, port: Option<u16>) -> Command {
     let mut cmd = Command::new("cargo");
     cmd.args(args);
@@ -83,7 +172,18 @@ pub fn cmd_serve(host: Option<&str>, port: Option<u16>) {
     }
     let display_host = host.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("127.0.0.1");
     let display_port = port.unwrap_or(8000);
+    let (driver_feat, warn_default_features) = resolve_serve_driver_feature();
+
     println!("{}", "🚀 Starting Pakem Server...".bright_purple().bold());
+    if let Some(drv) = driver_feat {
+        println!(
+            "   Auto-detected DB driver (.env): {} (skipping unused drivers)",
+            drv.bright_green()
+        );
+    }
+    if warn_default_features {
+        print_hint("Tip: setel `default-features = false` pada `pakem` di Cargo.toml agar compile lebih cepat.");
+    }
     if host.is_some() || port.is_some() {
         println!(
             "   Override URL: {}",
@@ -91,7 +191,12 @@ pub fn cmd_serve(host: Option<&str>, port: Option<u16>) {
         );
     }
     println!("   Press {} to stop.\n", "Ctrl+C".bright_red());
-    let status = build_cargo_server_command(&["run"], host, port).status();
+
+    let mut args = vec!["run"];
+    if let Some(drv) = driver_feat {
+        args.extend(["--no-default-features", "--features", drv]);
+    }
+    let status = build_cargo_server_command(&args, host, port).status();
     if let Err(e) = status {
         println!("{} Failed to run cargo: {}", "❌".red(), e);
     }
@@ -101,12 +206,23 @@ pub fn cmd_watch(host: Option<&str>, port: Option<u16>) {
     if !guard_project() {
         return;
     }
+    let (driver_feat, warn_default_features) = resolve_serve_driver_feature();
+
     println!(
         "{}",
         "👁  Starting Pakem Watch (auto-reload)..."
             .bright_purple()
             .bold()
     );
+    if let Some(drv) = driver_feat {
+        println!(
+            "   Auto-detected DB driver (.env): {} (skipping unused drivers)",
+            drv.bright_green()
+        );
+    }
+    if warn_default_features {
+        print_hint("Tip: setel `default-features = false` pada `pakem` di Cargo.toml agar compile lebih cepat.");
+    }
     if host.is_some() || port.is_some() {
         let display_host = host.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("127.0.0.1");
         let display_port = port.unwrap_or(8000);
@@ -120,7 +236,12 @@ pub fn cmd_watch(host: Option<&str>, port: Option<u16>) {
         "cargo install cargo-watch".bright_cyan()
     );
     println!("   Press {} to stop.\n", "Ctrl+C".bright_red());
-    let status = build_cargo_server_command(&["watch", "-x", "run"], host, port).status();
+
+    let run_cmd = match driver_feat {
+        Some(drv) => format!("run --no-default-features --features {drv}"),
+        None => "run".to_string(),
+    };
+    let status = build_cargo_server_command(&["watch", "-x", &run_cmd], host, port).status();
     if let Err(e) = status {
         println!(
             "{} cargo-watch not found. Install it with: {}",
@@ -3010,4 +3131,39 @@ pub fn generate_clean_crud_at(base: &Path, name: &str) -> std::io::Result<Vec<st
         created.push(path);
     }
     Ok(created)
+}
+
+#[cfg(test)]
+mod serve_env_tests {
+    use super::detect_env_driver_feature;
+
+    #[test]
+    fn detects_single_driver_when_default_has_multiple_drivers() {
+        let env = "APP_ENV=local\nDB_CONNECTION=mssql\n";
+        let cargo = r#"
+[package]
+name = "ebendahara"
+version = "1.0.2"
+[dependencies]
+pakem = { version = "1.13.0", features = ["mssql"] }
+[features]
+default = ["sqlite", "mssql"]
+sqlite = ["pakem/sqlite"]
+mssql = ["pakem/mssql"]
+"#;
+        assert_eq!(detect_env_driver_feature(env, cargo), (Some("mssql"), true));
+    }
+
+    #[test]
+    fn skips_override_when_default_already_single_or_non_driver() {
+        let env = "DATABASE_URL=postgres://user:pass@localhost/db\n";
+        let single = r#"
+[dependencies]
+pakem = { version = "1.13.0", default-features = false, features = ["postgres"] }
+[features]
+default = ["postgres"]
+postgres = ["pakem/postgres"]
+"#;
+        assert_eq!(detect_env_driver_feature(env, single), (None, false));
+    }
 }
