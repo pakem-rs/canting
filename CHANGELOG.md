@@ -6,6 +6,17 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.11.0] - 2026-12-30
+
+### ✨ Pemangkasan Dependensi & Dispatcher Tipis `canting-thin`
+- **Pemangkasan `pakem` Default (`Cargo.toml`, `src/lib.rs`)**:
+  - Mengubah `pakem` menjadi `default-features = false, features = ["blade", "sqlite", "postgres", "mysql", "tinker", "wasm"]` (menghapus `media`, `monitor`, `echo`, `scheduler`, `backup`, `socialite`, `compression` → turun dari 520 menjadi 439 crate pada mode penuh).
+  - Menjadikan `pakem`, `sqlx`, `tokio`, `rustyline`, `syn`, dan `proc-macro2` opsional di balik feature `legacy-all`.
+- **Dispatcher Tipis (`src/dispatcher.rs`, `src/bin/canting_thin.rs`)**:
+  - Menambahkan `canting::dispatcher` dan binary `canting-thin` (**190 crate unik**, turun **63%** dari 520 crate) yang meneruskan perintah proyek ke binary `pakem` lokal dengan `stdin`/`stdout`/`stderr` murni (`inherit`).
+
+---
+
 ## [1.10.0] - 2026-12-29
 
 ### ✨ `canting manifest` Context Flags & Auto-Detect Driver `.env` di `canting serve`
