@@ -12,78 +12,82 @@ pub fn generate_agents_md(app_name: &str) -> String {
 
 Dokumen ini adalah pedoman mutlak (**Rules & Standards**) bagi seluruh AI Agent (Antigravity, Cursor, Copilot, Claude Code, ChatGPT, dsb.) dan developer yang menulis, mengedit, atau melakukan maintenance kode pada proyek **{app_name}**.
 
+> **Aturan Utama AI:** Selalu utamakan API native, macro, dan helper bawaan Pakem (`req.view(...)`, `PakemResult`, `PakemModel`, `pakem::support::*`, `pakem::fluent::*`, `canting doctor`, `canting manifest --context`). **Jangan** menulis ulang boilerplate manual atau menambah crate eksternal untuk fitur yang sudah disediakan Pakem.
+
 ---
 
 ## 🏛️ 1. Prinsip Utama Desain Kode
 
-1. **Pakem Clarity**: Sintaks harus ekspresif, ringkas, bersih (*human-readable*), dan deklaratif. Hindari kode bertele-tele (*boilerplate*) yang menghambat kecepatan berpikir developer.
-2. **Rust Raw Speed & Safety**: Menggunakan Tokio async runtime, Axum engine, dan zero-cost abstractions tanpa Garbage Collector.
-3. **Batteries-Included**: ORM, Blade view engine, autentikasi, router, WebSocket, scheduler, dan background job queue sudah terintegrasi secara harmonis.
+1. **Pakem-First (Zero Boilerplate)**: Sebelum menulis helper sendiri atau menambahkan dependensi baru, selalu cek `pakem::support::*`, `pakem::fluent::*`, dan macro Pakem.
+2. **Rust Raw Speed & Safety**: Tokio async runtime, Axum engine, zero-cost abstractions, tanpa `.unwrap()`/`.expect()` di handler publik — gunakan operator `?` dan `PakemResult`.
+3. **Batteries-Included**: ORM, Blade view engine, autentikasi, validasi, upload, pagination, WebSocket, scheduler, queue, dan diagnostik (`canting doctor`/`manifest`/`mcp`) sudah terintegrasi.
+4. **Atomic Module Layout**: Fitur baru wajib menggunakan pola `src/modules/<feature>/{{mod.rs,dto.rs,controller.rs,service.rs}}` (scaffold cepat via `canting make:module <feature>`).
 
 ---
 
-## 🎮 2. Rules Mutlak untuk Controller (`src/app/controllers/`)
+## 🎮 2. Rules Mutlak untuk Controller (`src/modules/<feature>/controller.rs`)
 
-### A. Wajib Menggunakan Unified `Request` Bundle
-- ❌ **DILARANG KERAS** menggunakan puluhan extractor mentah Axum (`State(state)`, `Path(id)`, `Query(q)`, `Session(s)`, `CsrfToken`, dsb.) pada controller aplikasi.
-- ✅ **WAJIB** menggunakan satu parameter tunggal: `req: Request` (dari `pakem::prelude::*`).
+### A. Unified `Request` Bundle & Macro Controller
+- ❌ **DILARANG KERAS** menggunakan extractor mentah Axum (`State(state)`, `Path(id)`, `Query(q)`, `Session(s)`, `CsrfToken`, dsb.) di controller aplikasi.
+- ✅ **WAJIB** menggunakan satu parameter tunggal `req: Request` (dari `pakem::prelude::*`), atau macro deklaratif `#[controller("/prefix")]` dengan `#[get]`, `#[post]`, `#[put]`, `#[patch]`, `#[delete]`.
+- Untuk mode `strict-auth`, setiap handler mutasi (`#[post]`/`#[put]`/`#[patch]`/`#[delete]`) wajib diberi `#[authorize("izin")]`, `#[can("aksi", model)]`, atau `#[public]`.
 
-### B. Standardisasi Return Type
-- **Controller Halaman Web (HTML View)**:
-  - **WAJIB** mengembalikan `impl IntoResponse`.
-  - **WAJIB** merender view menggunakan `View::make("nama.view").with("kunci", nilai)...render(req).await` (Bebas tanda ampersand `&` yang merepotkan).
-  - Contoh:
-    ```rust
-    pub async fn index(req: Request) -> impl IntoResponse {{
-        let user = req.user.clone().expect("Unauthorized");
-        let users = User::query(req.db()).with("posts").get().await.unwrap_or_default();
+### B. Standardisasi Return Type (`PakemResult`)
+- **Web HTML View & RESTful API JSON** sama-sama **WAJIB** mengembalikan `PakemResult` (alias `Result<Response, AppError>`) agar operator `?` langsung bekerja tanpa `.unwrap_or_default()` maupun `.expect(...)`.
+- **Render Blade View** menggunakan `req.view("nama.view").with("kunci", nilai).render().await` (tanpa argumen `req`, **bukan** `View::make(...).render(req)`).
+  ```rust
+  pub async fn index(req: Request) -> PakemResult {{
+      let user = req.user_or_fail()?;
+      let (page, per_page) = req.pagination();
+      let paginator = Product::paginate(req.db(), page, per_page).await?;
 
-        View::make("dashboard.index")
-            .with("title", "Dashboard — Pakem")
-            .with("user", user)
-            .with("users", users)
-            .render(req)
-            .await
-    }}
-    ```
+      req.view("products.index")
+          .with("title", "Daftar Produk — {app_name}")
+          .with("user", user)
+          .with("paginator", paginator)
+          .render()
+          .await
+  }}
+  ```
+- **RESTful API (JSON)** memanfaatkan shortcut bawaan `Request`:
+  - `req.ok(data)` ➔ HTTP 200 `{{ "success": true, "data": ... }}`
+  - `req.success(data, "Pesan sukses")` ➔ HTTP 200 dengan pesan
+  - `req.created_with(data, "Pesan dibuat")` ➔ HTTP 201
+  - `req.paginate(paginator)` ➔ HTTP 200 dengan metadata paginasi lengkap
+  - `req.not_found("...")`, `req.bad_request("...")`, `req.unauthorized("...")`
 
-- **Controller RESTful API (JSON)**:
-  - **WAJIB** mengembalikan `PakemResult` (alias untuk `Result<Response, AppError>`).
-  - **WAJIB** memanfaatkan shortcut helper response bawaan `Request`:
-    - `req.ok(data)` ➔ HTTP 200 `{{ "success": true, "data": ... }}`
-    - `req.success(data, "Pesan sukses")` ➔ HTTP 200 `{{ "success": true, "message": "...", "data": ... }}`
-    - `req.created_with(data, "Pesan dibuat")` ➔ HTTP 201 `{{ "success": true, "message": "...", "data": ... }}`
-    - `req.paginate(paginator)` ➔ HTTP 200 dengan metadata paginasi lengkap
-    - `req.not_found("Pesan error")` ➔ HTTP 404
-    - `req.bad_request("Pesan error")` ➔ HTTP 400
-    - `req.unauthorized("Pesan error")` ➔ HTTP 401
-  - Contoh:
-    ```rust
-    pub async fn api_index(req: Request) -> PakemResult {{
-        let (page, per_page) = req.pagination();
-        let paginator = Product::paginate(req.db(), page, per_page).await?;
-        req.paginate(paginator)
-    }}
-    ```
-
-### C. Validasi Input Otomatis
-- **Form Web**: Gunakan `ValidatedForm<T>`. Jika validasi gagal, engine Pakem otomatis me-redirect balik dengan flash error dan input lama (*old input*).
-- **REST API**: Gunakan `ValidatedJson<T>`. Jika validasi gagal, engine otomatis mengembalikan HTTP 422 Unprocessable Entity berformat JSON.
-
-### D. Akses Data Kontekstual via `Request`
-- Database: `req.db()` atau `req.db_arc()`
-- User Login: `req.user` atau `req.user()`
-- Path Param / ID: `let id = req.id_or_fail()?;` atau `req.param("id")`
-- Query Param: `let q = req.query_val("search");`
-- Paginasi: `let (page, per_page) = req.pagination();`
-- Redirect: `req.redirect("/products").with_success("Berhasil disimpan!").go(&req).await`
+### C. Validasi Input & Akses Kontekstual
+- **Form Web**: `ValidatedForm<T>` (auto-redirect dengan flash error & old input) atau macro `#[request]`.
+- **REST API**: `ValidatedJson<T>` (auto-return HTTP 422 JSON) atau macro `#[request]`.
+- **Akses Kontekstual**: `req.db()`, `req.user_or_fail()?`, `req.id_or_fail()?`, `req.query_val("search")`, `req.pagination()`, `req.storage()`, `req.mail()`.
+- **Redirect Fluen**: `req.redirect("/products").with_success("Berhasil disimpan!").go().await` (tanpa `&req`).
+- **Upload File/Gambar**: `form.store_image(req.storage(), "image", "items", 2, Some((300, 300))).await`.
 
 ---
 
-## 🗄️ 3. Rules untuk Model & ORM (`src/app/models/`)
+## 🧩 3. Standar Modul Atomik (`src/modules/<feature>/`) & Dual-Method (`pakem::fluent`)
 
-1. **Macro Derivation**:
-   Setiap entitas model **WAJIB** menambahkan derive:
+```text
+src/modules/<feature>/
+├── mod.rs          # Exports & registrasi route
+├── dto.rs          # Typed DTO (Metode A) + hybrid #[serde(flatten)] pub extra: JsonMap
+├── controller.rs   # Layer HTTP tipis (tanpa struct inline, SQL mentah, atau .unwrap())
+└── service.rs      # Logika bisnis, transaksi, dan query database
+```
+
+| Situasi | Gunakan | Alasan |
+| :--- | :--- | :--- |
+| Form / API terprediksi | **Metode A: Typed DTO (`dto.rs`)** | Kontrak compile-time, autocomplete IDE, paling cepat |
+| Mayoritas bertipe + field tambahan opsional | **Metode A Hybrid (`#[serde(flatten)] pub extra: JsonMap`)** | Validasi inti ketat + ekstensi fleksibel |
+| JSON sangat dinamis / webhook / array bersarang bebas | **Metode B: `PakemData` (`pakem::fluent`)** | Akses dot-path aman tanpa panic; pakai `raw_array()` / `raw_chunks()` untuk array besar |
+
+Alias resmi yang tersedia di `pakem::fluent` / `pakem::prelude::*`: `PakemData`, `JsonValue`, `JsonMap`, `JsonArray`, `JsonContract`, `json_merge`.
+
+---
+
+## 🗄️ 4. Rules untuk Model & ORM (`PakemModel`-First)
+
+1. **Derive Wajib**:
    ```rust
    #[derive(Debug, Serialize, Deserialize, Clone, Default, PakemModel)]
    #[table("products")]
@@ -96,248 +100,132 @@ Dokumen ini adalah pedoman mutlak (**Rules & Standards**) bagi seluruh AI Agent 
        pub deleted_at: Option<String>,
    }}
    ```
-2. **Fluent Query Builder**:
-   Gunakan query builder deklaratif milik Pakem:
+2. **Fluent Query Builder & Relasi**:
    ```rust
-   let active_items = Product::query(req.db())
+   let products = Product::query(req.db())
        .where_eq("is_active", true)
-       .where_gt("price", 10000.0)
+       .with("category") // cegah N+1 query
        .order_by("created_at", "DESC")
        .limit(10)
        .get()
        .await?;
    ```
-3. **One-Line Relationships**:
-   ```rust
-   has_many!(Comment, "product_id");
-   belongs_to!(Category, "category_id");
-   ```
-4. **Cegah Masalah N+1 Query**:
-   Gunakan `.with("relation_name")` saat mengambil data relasi untuk koleksi:
-   ```rust
-   let products = Product::query(req.db()).with("category").get().await?;
-   ```
+   Relasi 1 baris: `has_many!`, `has_one!`, `belongs_to!`, `belongs_to_many!`.
+3. **Zero-Closure Field Chaining (`PakemFields`)**:
+   Tambahkan `#[derive(PakemFields)]` pada struct untuk menghasilkan konstanta `{{Model}}Fields` (`Field<T, V>`) yang dapat dipakai bersama `PakemListExt`.
+4. **Pengambilan Kolom Dinamis (`Row`)**:
+   Saat memakai `req.table(...)` / `tx.table(...)`, gunakan getter `Row` (`row.string("name")?`, `row.text("kode")?`, `row.int("id")?`), **bukan** `row.get("col").and_then(|v| v.as_str()).unwrap_or("").to_string()`.
+5. **Service & Transaksi**:
+   Pisahkan logika bisnis multi-model ke `service.rs` (atau `#[service]` + `#[transactional]` untuk auto commit/rollback/savepoint).
+6. **Seeding & Testing**:
+   Gunakan `Model::factory()` dan `Faker` untuk data dummy lokal.
 
 ---
 
-## 🎨 4. Rules untuk View (Blade Engine — `resources/views/`)
+## 🧰 5. Helper, Macro & Utility Native Bawaan — Wajib Dipakai!
 
-1. **Template Native Blade**:
-   - File template bertipe `.blade.rs` dan disimpan di bawah folder `resources/views/`.
-   - Hindari logika bisnis berat di dalam view. View hanya bertugas untuk presentasi.
-2. **Pewarisan Layout**:
-   - Gunakan `@extends('layouts.app')`, `@section('content')`, dan `@yield('content')`.
-3. **Looping & Kontrol Alur**:
-   - Gunakan `@foreach($items as $item)` dan manfaatkan objek `$loop` (`$loop.index`, `$loop.first`, `$loop.last`).
-   - Gunakan `@if`, `@elseif`, `@else`, `@endif`.
-   - Gunakan `@auth` / `@guest`.
-4. **Form Security**:
-   - Form method `POST` wajib menyertakan `@csrf`.
-   - Gunakan `@method('PUT')` atau `@method('DELETE')` untuk spoofing HTTP method.
+**DILARANG** menambah crate eksternal atau menulis fungsi/loop manual untuk kebutuhan berikut:
+
+| Kategori | Wajib Gunakan Bawaan Pakem | Hindari |
+| :--- | :--- | :--- |
+| **Pagination** | `PaginationView`, `Page`, `LengthAwarePaginator`, `CursorPaginator` | Merakit HTML/metadata pagination manual |
+| **Date & Time** | `PakemDate`, `PakemDateTime`, `PakemDateStrExt`, `PakemOptionDateStrExt`, `date_id`, `date_short`, `now_wib`, `today_wib`, `parse_date`, `parse_datetime` | Parsing/format tanggal & offset WIB manual |
+| **String & Ext** | `PakemStrExt`, `PakemOptionStrExt`, `PakemResultExt`, `PakemF64Ext`, `mask`, `pad_left`, `digits`, `slug`, `limit` | Boilerplate `.map(...).unwrap_or(...)` / regex manual |
+| **Collections** | `PakemList`, `PakemListExt`, `distinct_by!`, `group_by!`, `key_by!`, `pluck!`, `sum_by!` | Loop `HashMap`/accumulator manual |
+| **Uang & Validasi** | `rupiah`, `thousands`, `terbilang`, `terbilang_rupiah`, `Rules` (`check_nik`, `check_phone_id`) | Format rupiah, terbilang, & validasi NIK/HP manual |
+| **Hex & Base64** | `pakem::support::hex::{{encode, decode}}`, `pakem::support::base64::{{encode, decode}}` | Crate `hex`/`base64` atau loop `format!("{{b:02x}}")` |
+| **Media & Gambar** | `pakem::support::media::{{data_url, sniff_mime, strip_ole_header}}` | Hardcode data URI / deteksi ekstensi saja |
+| **JSON & Fluent** | `pakem::support::json::{{json_encode, json_decode}}`, `pakem::fluent::*` | `.as_str().unwrap_or("")` bertingkat |
 
 ---
 
-## ⚡ 5. Pakem Live (Reactive Server-Driven UI)
+## 🎨 6. Rules untuk View (Blade Engine — `resources/views/`)
 
-Jika membuat komponen interaktif tanpa menulis JavaScript/SPA:
-- Gunakan direktif `kilat:*`, `wire:*`, atau `live:*`.
-- Contoh: `<button wire:click="increment">+</button>` atau `<input wire:model="search" />`.
+1. File template berekstensi `.blade.rs` di `resources/views/`.
+2. **Gaya utama tanpa `$`**: `@foreach(items as item)`, `{{{{ item.name }}}}`, `loop.index`, `loop.first`, `loop.last`, `@if(is_active)`. (Tanda `$` hanya opsional untuk kompatibilitas template lama.)
+3. Pewarisan layout: `@extends('layouts.app')`, `@section('content')`, `@yield('content')`.
+4. Pipeline filter: `{{{{ nominal | rupiah }}}}`, `{{{{ title | slug | uppercase }}}}`.
+5. Form security: setiap `<form method="POST">` **wajib** menyertakan `@csrf`, serta `@method('PUT')` / `@method('DELETE')` untuk update/hapus.
+
+---
+
+## ⚡ 7. Pakem Live (Reactive Server-Driven UI)
+
+- Gunakan direktif `kilat:*`, `wire:*`, atau `live:*` (contoh: `<button wire:click="increment">+</button>`).
 - Komponen backend mengimplementasikan trait `PakemLiveComponent`.
 
 ---
 
-## 📋 6. Standard CRUD Blueprint (Resep Baku Pembuatan Fitur)
+## 📋 8. Standard Atomic CRUD Blueprint (`canting make:module products`)
 
-Ketika diminta membuat fitur CRUD baru (misal: `Product`), ikuti 6 langkah terstruktur ini:
-
-### Langkah 1: Migrasi Database (`database/migrations/`)
-```sql
-CREATE TABLE IF NOT EXISTS products (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, -- atau BIGSERIAL di Postgres
-    name VARCHAR(255) NOT NULL,
-    price DOUBLE PRECISION NOT NULL DEFAULT 0,
-    description TEXT,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    deleted_at TIMESTAMP NULL
-);
-```
-
-### Langkah 2: Model (`src/app/models/product.rs`)
 ```rust
+// src/modules/products/controller.rs
 use pakem::prelude::*;
-
-#[derive(Debug, Serialize, Deserialize, Clone, Default, PakemModel)]
-#[table("products")]
-pub struct Product {{
-    pub id: i64,
-    pub name: String,
-    pub price: f64,
-    pub description: Option<String>,
-    pub created_at: Option<String>,
-    pub updated_at: Option<String>,
-    pub deleted_at: Option<String>,
-}}
-```
-
-### Langkah 3: Request Validation (`src/app/requests/product_request.rs`)
-```rust
-use serde::Deserialize;
-use validator::Validate;
-
-#[derive(Debug, Deserialize, Validate)]
-pub struct CreateProductRequest {{
-    #[validate(length(min = 3, message = "Nama produk minimal 3 karakter"))]
-    pub name: String,
-    #[validate(range(min = 0.0, message = "Harga tidak boleh minus"))]
-    pub price: f64,
-    pub description: Option<String>,
-}}
-```
-
-### Langkah 4: Controller 7 RESTful Actions (`src/app/controllers/product_controller.rs`)
-```rust
-use pakem::prelude::*;
-use crate::app::models::product::Product;
-use crate::app::requests::product_request::CreateProductRequest;
+use super::dto::CreateProductDto;
+use super::service::ProductService;
 
 pub struct ProductController;
 
 impl ProductController {{
-    // 1. GET /products (Index)
-    pub async fn index(req: Request) -> impl IntoResponse {{
-        let products = Product::query(req.db()).order_by("id", "DESC").get().await.unwrap_or_default();
-        View::make("products.index").with("products", products).render(req).await
+    pub async fn index(req: Request) -> PakemResult {{
+        let (page, per_page) = req.pagination();
+        let paginator = ProductService::paginate(req.db(), page, per_page).await?;
+        req.view("products.index")
+            .with("title", "Produk")
+            .with("paginator", paginator)
+            .render()
+            .await
     }}
 
-    // 2. GET /products/create (Form Tambah)
-    pub async fn create(req: Request) -> impl IntoResponse {{
-        View::make("products.create").render(req).await
+    pub async fn store(req: Request, ValidatedForm(dto): ValidatedForm<CreateProductDto>) -> PakemResult {{
+        ProductService::create(req.db(), dto).await?;
+        req.redirect("/products").with_success("Produk berhasil ditambahkan!").go().await
     }}
 
-    // 3. POST /products (Simpan)
-    pub async fn store(req: Request) -> impl IntoResponse {{
-        let form = match req.validate_form::<CreateProductRequest>().await {{
-            Ok(f) => f,
-            Err(e) => return req.redirect("/products/create").with_errors(e).with_input().go(&req).await,
-        }};
-
-        let new_item = Product {{
-            name: form.name,
-            price: form.price,
-            description: form.description,
-            ..Default::default()
-        }};
-
-        if let Err(e) = new_item.save(req.db()).await {{
-            return req.redirect("/products/create").with_error(format!("Gagal: {{}}", e)).go(&req).await;
-        }}
-
-        req.redirect("/products").with_success("Produk berhasil ditambahkan!").go(&req).await
-    }}
-
-    // 4. GET /products/:id (Detail)
-    pub async fn show(req: Request) -> impl IntoResponse {{
-        let id: i64 = req.id_or_fail().unwrap_or(0);
-        let product = Product::find(req.db(), id).await.ok().flatten();
-        View::make("products.show").with("product", product).render(req).await
-    }}
-
-    // 5. GET /products/:id/edit (Form Edit)
-    pub async fn edit(req: Request) -> impl IntoResponse {{
-        let id: i64 = req.id_or_fail().unwrap_or(0);
-        let product = Product::find(req.db(), id).await.ok().flatten();
-        View::make("products.edit").with("product", product).render(req).await
-    }}
-
-    // 6. PUT /products/:id (Update)
-    pub async fn update(req: Request) -> impl IntoResponse {{
-        let id: i64 = req.id_or_fail().unwrap_or(0);
-        let form = match req.validate_form::<CreateProductRequest>().await {{
-            Ok(f) => f,
-            Err(e) => return req.redirect(&format!("/products/{{}}/edit", id)).with_errors(e).go(&req).await,
-        }};
-
-        let mut product = match Product::find(req.db(), id).await.ok().flatten() {{
-            Some(p) => p,
-            None => return req.redirect("/products").with_error("Produk tidak ditemukan!").go(&req).await,
-        }};
-
-        product.name = form.name;
-        product.price = form.price;
-        product.description = form.description;
-        let _ = product.save(req.db()).await;
-
-        req.redirect("/products").with_success("Produk berhasil diperbarui!").go(&req).await
-    }}
-
-    // 7. DELETE /products/:id (Hapus)
-    pub async fn destroy(req: Request) -> impl IntoResponse {{
-        let id: i64 = req.id_or_fail().unwrap_or(0);
-        if let Ok(Some(product)) = Product::find(req.db(), id).await {{
-            let _ = product.delete(req.db()).await;
-        }}
-        req.redirect("/products").with_success("Produk berhasil dihapus!").go(&req).await
-    }}
-
-    // --- RESTful API Handlers (JSON) ---
     pub async fn api_index(req: Request) -> PakemResult {{
         let (page, per_page) = req.pagination();
-        let paginator = Product::paginate(req.db(), page, per_page).await?;
+        let paginator = ProductService::paginate(req.db(), page, per_page).await?;
         req.paginate(paginator)
     }}
 
-    pub async fn api_store(req: Request) -> PakemResult {{
-        let payload = req.validate_json::<CreateProductRequest>().await?;
-        let product = Product {{
-            name: payload.name,
-            price: payload.price,
-            description: payload.description,
-            ..Default::default()
-        }};
-        let saved = product.save(req.db()).await?;
+    pub async fn api_store(req: Request, ValidatedJson(dto): ValidatedJson<CreateProductDto>) -> PakemResult {{
+        let saved = ProductService::create(req.db(), dto).await?;
         req.created_with(saved, "Produk berhasil dibuat")
     }}
 }}
 ```
 
-### Langkah 5: Registrasi Route (`src/routes/web.rs` & `api.rs`)
-```rust
-// Web Routes (src/routes/web.rs)
-router = router
-    .route("/products", get(ProductController::index).post(ProductController::store))
-    .route("/products/create", get(ProductController::create))
-    .route("/products/:id", get(ProductController::show).put(ProductController::update).delete(ProductController::destroy))
-    .route("/products/:id/edit", get(ProductController::edit));
+---
 
-// API Routes (src/routes/api.rs)
-router = router
-    .route("/api/products", get(ProductController::api_index).post(ProductController::api_store));
-```
+## 🚫 9. Larangan Keras (Strict Prohibitions)
+
+1. ❌ **DILARANG** memakai extractor mentah Axum (`State(state)`, `Path(id)`) di controller aplikasi.
+2. ❌ **DILARANG** menulis `unwrap()` / `expect()` di handler publik — wajib `?` dan `PakemResult`.
+3. ❌ **DILARANG** merakit SQL mentah dengan `format!` — selalu pakai `PakemModel` / `QueryBuilder` / query berparameter.
+4. ❌ **DILARANG** memakai pola usang `View::make(...).render(req)` atau `.go(&req)` pada kode baru — gunakan `req.view(...).render().await` dan `.go().await`.
+5. ❌ **DILARANG** membuat helper hex/base64/tanggal/json manual bila sudah tersedia di `pakem::support::*` atau `pakem::fluent::*`.
 
 ---
 
-## 🚫 7. Larangan Keras (Strict Prohibitions)
+## 🛠️ 10. Perintah Toolchain (`canting`)
 
-1. ❌ **DILARANG** mengembalikan boilerplate Axum mentah di Controller (`State(state)`, `Path(id)`). Selalu gunakan parameter tunggal `req: Request`.
-2. ❌ **DILARANG** menulis query mentah SQL yang rentan SQL Injection — gunakan query builder atau parameterized statement.
-3. ❌ **DILARANG** menggunakan `unwrap()` atau `expect()` secara sembarangan di handler publik — selalu tangani error dengan operator `?` atau `AppError`.
+- `canting serve` / `canting watch` — Jalankan server / hot-reload
+- `canting make:module <feature>` — Scaffold modul atomik (`mod.rs`, `dto.rs`, `controller.rs`, `service.rs`)
+- `canting make:crud <Model>` — Scaffold CRUD lengkap
+- `canting migrate` / `canting db:seed` — Migrasi & seeding database
+- `canting doctor` — Diagnostik proyek (read-only)
+- `canting manifest --context` — Konteks route/request/slot proyek untuk AI Agent
+- `canting mcp` — Server MCP read-only untuk integrasi IDE/AI Agent
+- `canting make:ai-context` — Perbarui `AGENTS.md`, `.cursorrules`, `copilot-instructions.md`, dan `CLAUDE.md`
 
 ---
 
-## 🛡️ 8. Perlindungan Data, Privasi & AI Governance (Vibe Coding Guidelines)
+## 🛡️ 11. Perlindungan Data, Privasi & AI Governance
 
-Ketika mengembangkan aplikasi dengan bantuan AI Agent (Antigravity, Cursor, Copilot, Windsurf, dsb.):
-1. **Patuhi File Ignore AI (`.aiignore`, `.cursorignore`, `.gitignore`)**:
-   - Rahasia (.env), sertifikat (.pem, .key), dan dump database (.sql) tidak boleh dibaca atau diindeks oleh AI.
-2. **Dilarang Menggunakan Data Produksi di Lokal**:
-   - Selalu gunakan `Model::factory()` atau generator `Faker` untuk data dummy pengujian lokal.
-3. **Approval Mode**:
-   - Jangan jalankan perintah terminal destruktif atau mutasi file sensitif tanpa persetujuan manual developer.
-4. **Pengaturan Privasi Model**:
-   - Pastikan opsi data retention / training opt-out aktif pada akun AI Anda.
-5. **Model Lokal untuk Logika Rahasia**:
-   - Gunakan model intranet (Ollama / LM Studio) jika menangani IP / rahasia dagang super sensitif.
+1. Patuhi `.aiignore`, `.cursorignore`, dan `.gitignore` (jangan indeks `.env`, `.pem`, `.key`, `.sql`, `storage/`).
+2. Jangan gunakan data produksi di lokal — selalu gunakan `Model::factory()` / `Faker`.
+3. Gunakan *approval mode* untuk perintah destruktif / migrasi berisiko.
+4. Pastikan opsi *training opt-out* aktif pada akun AI; gunakan model lokal (Ollama / LM Studio) untuk logika rahasia.
 
 ---
 
@@ -354,38 +242,44 @@ pub fn generate_cursorrules(app_name: &str) -> String {
 # Philosophy: "Pakem Framework — Simple Conventions, Native Rust Speed, Safe for the AI Era"
 
 ## Core Controller Rules
-- ALWAYS use a single parameter for controllers: `req: Request` from `pakem::prelude::*`.
+- ALWAYS use a single parameter for controllers: `req: Request` from `pakem::prelude::*` (or `#[controller]` / `#[get]` / `#[post]` macros).
 - NEVER use raw Axum extractors (`State(...)`, `Path(...)`, `Query(...)`, `Form(...)`) in application controllers.
-- Web HTML Controllers:
-  - Return `impl IntoResponse`.
-  - Render with `View::make("view.name").with("key", val).render(req).await`.
-- REST API Controllers:
-  - Return `PakemResult` (alias for `Result<Response, AppError>`).
-  - Use helpers: `req.ok(data)`, `req.created_with(data, msg)`, `req.paginate(paginator)`, `req.not_found(msg)`.
+- ALWAYS return `PakemResult` (alias for `Result<Response, AppError>`) for both Web HTML and JSON API handlers.
+- Web HTML: render with `req.view("view.name").with("key", val).render().await` (no `View::make(...).render(req)`).
+- Redirects: `req.redirect("/path").with_success("...").go().await` (no `&req`).
+- REST API: `req.ok(data)`, `req.created_with(data, msg)`, `req.paginate(paginator)`, `req.not_found(msg)`.
+- Under `strict-auth`, mutation routes (`#[post]`/`#[put]`/`#[patch]`/`#[delete]`) require `#[authorize(...)]`, `#[can(...)]`, or `#[public]`.
+
+## Atomic Module Layout (`src/modules/<feature>/`)
+- Scaffold with `canting make:module <feature>` (`mod.rs`, `dto.rs`, `controller.rs`, `service.rs`).
+- Primary: Typed DTO (`dto.rs`) + optional hybrid `#[serde(flatten)] pub extra: JsonMap`.
+- Dynamic payloads: `PakemData` (`pakem::fluent`), using `raw_array()` / `raw_chunks()` for large arrays.
+
+## Built-In Helpers & Macros (`pakem::support::*`) — Mandatory Reuse!
+- **Pagination**: `PaginationView`, `Page`, `LengthAwarePaginator`, `CursorPaginator`.
+- **Date & Time**: `PakemDate`, `PakemDateTime`, `PakemDateStrExt`, `PakemOptionDateStrExt`, `date_id`, `date_short`, `now_wib`, `today_wib`, `parse_date`, `parse_datetime`.
+- **String & Ext**: `PakemStrExt`, `PakemOptionStrExt`, `PakemResultExt`, `PakemF64Ext`, `mask`, `pad_left`, `digits`, `slug`, `limit`.
+- **Collections**: `PakemList`, `PakemListExt`, `distinct_by!`, `group_by!`, `key_by!`, `pluck!`, `sum_by!`.
+- **Money & Validation**: `rupiah`, `thousands`, `terbilang`, `terbilang_rupiah`, `Rules` (`check_nik`, `check_phone_id`).
+- **Hex/Base64/Media/JSON**: `pakem::support::hex::{{encode, decode}}`, `pakem::support::base64::{{encode, decode}}`, `pakem::support::media::*`, `pakem::support::json::*`, `pakem::fluent::*`.
+- NEVER add external crates or write manual loops for utilities already provided by Pakem.
 
 ## Model & ORM Rules
-- Entities MUST derive: `#[derive(Debug, Serialize, Deserialize, Clone, Default, PakemModel)]`.
-- Entities MUST specify table: `#[table("table_name")]`.
-- Always use the fluent query builder: `Model::query(req.db()).where_eq("col", val).get().await?`.
-- Relationships: `has_many!(Child, "parent_id");`, `belongs_to!(Parent, "parent_id");`.
+- Entities MUST derive `#[derive(Debug, Serialize, Deserialize, Clone, Default, PakemModel)]` and `#[table("table_name")]`.
+- Use `#[derive(PakemFields)]` for zero-closure collection chaining.
+- Dynamic `Row`: use `row.string("col")?`, `row.text("col")?`, `row.int("col")?`.
 - Eager load with `.with("relation")` to prevent N+1 queries.
 
-## Validation Rules
-- Web forms: `req.validate_form::<FormType>().await` or `ValidatedForm<T>`.
-- API endpoints: `req.validate_json::<JsonType>().await` or `ValidatedJson<T>`.
-
-## Blade Views & Livewire
-- Files in `resources/views/` must end in `.blade.rs`.
-- Form methods POST require `@csrf`.
-- Reactive UI components use Pakem Live directives: `kilat:*`, `wire:*`, `live:*`.
+## Validation & Blade Views
+- Web forms: `ValidatedForm<T>` / `#[request]`. API: `ValidatedJson<T>` / `#[request]`.
+- Blade templates (`.blade.rs` in `resources/views/`): prefer Rust-style without `$` (`@foreach(items as item)`, `{{{{ item.name }}}}`, `loop.index`).
+- POST forms require `@csrf`. Reactive UI uses `kilat:*`, `wire:*`, `live:*`.
 
 ## CLI Commands
-- `canting serve` : Run app
-- `canting watch` : Run app with hot auto-reload
-- `canting tinker` : Interactive REPL shell
-- `canting migrate` : Run database migrations
-- `canting make:crud <Name>` : Scaffold complete CRUD
-- `canting make:ai-context` : Refresh AI instructions
+- `canting serve` / `canting watch` / `canting tinker`
+- `canting make:module <feature>` / `canting make:crud <Name>`
+- `canting doctor` / `canting manifest --context` / `canting mcp`
+- `canting migrate` / `canting make:ai-context`
 "#
     )
 }
@@ -395,27 +289,35 @@ pub fn generate_copilot_instructions(app_name: &str) -> String {
     format!(
         r#"# GitHub Copilot Instructions for {app_name} (Pakem Framework)
 
-You are an expert Pakem Framework developer. Pakem is a full-stack, on-premise-ready Rust web framework with simple conventions, strong safety, and AI-era tooling. Use Pakem's canonical Rust APIs (`Request`, `PakemResult`, `PakemModel`) directly.
+You are an expert Pakem Framework developer. Always prefer Pakem's canonical Rust APIs, macros, and built-in `pakem::support::*` / `pakem::fluent::*` helpers over manual boilerplate or extra crates.
 
 ## Architectural Mandates
-1. **Controllers**:
-   - Single signature: `pub async fn handler_name(req: Request) -> impl IntoResponse` (or `-> PakemResult` for JSON APIs).
-   - Do NOT suggest raw Axum extractors like `State(state)`, `Path(id)`. Access context via `req.db()`, `req.id_or_fail()?`, `req.user()`, `req.query_val()`.
-   - Render views with `View::make("path").with("key", value).render(req).await`.
-   - Return API responses with `req.ok(data)`, `req.paginate(paginator)`, or `req.created_with(data, msg)`.
+1. **Controllers & Modules**:
+   - Use atomic modules in `src/modules/<feature>/{{mod.rs,dto.rs,controller.rs,service.rs}}` (`canting make:module`).
+   - Single signature: `pub async fn handler_name(req: Request) -> PakemResult` (or `#[controller]` / `#[get]` / `#[post]`).
+   - Do NOT suggest raw Axum extractors (`State(state)`, `Path(id)`). Use `req.db()`, `req.user_or_fail()?`, `req.id_or_fail()?`, `req.query_val()`, `req.pagination()`.
+   - Render views with `req.view("path").with("key", value).render().await`; redirect with `req.redirect("/path").with_success("...").go().await`.
+   - API responses: `req.ok(data)`, `req.paginate(paginator)`, `req.created_with(data, msg)`.
 
-2. **Models & Database**:
-   - Must derive `PakemModel`: `#[derive(Debug, Serialize, Deserialize, Clone, Default, PakemModel)]`.
-   - Fluent queries: `User::query(req.db()).where_eq("is_active", true).get().await?`.
-   - Relationship macros: `has_many!(Post, "user_id")` and `belongs_to!(User, "user_id")`.
+2. **Built-In Utilities & Macros (Mandatory Reuse Before Writing Custom Code)**:
+   - **Pagination**: `PaginationView`, `Page`, `LengthAwarePaginator`, `CursorPaginator`.
+   - **Date & Time**: `PakemDate`, `PakemDateTime`, `PakemDateStrExt`, `PakemOptionDateStrExt`, `date_id`, `date_short`, `now_wib`, `today_wib`, `parse_date`, `parse_datetime`.
+   - **String & Ext**: `PakemStrExt`, `PakemOptionStrExt`, `PakemResultExt`, `PakemF64Ext`, `mask`, `pad_left`, `digits`, `slug`, `limit`.
+   - **Collections**: `PakemList`, `PakemListExt`, `distinct_by!`, `group_by!`, `key_by!`, `pluck!`, `sum_by!`.
+   - **Money & Validation**: `rupiah`, `thousands`, `terbilang`, `terbilang_rupiah`, `Rules` (`check_nik`, `check_phone_id`).
+   - **Other**: `pakem::support::hex`, `pakem::support::base64`, `pakem::support::media`, `pakem::support::json`, `pakem::fluent::{{PakemData, JsonValue, JsonMap, JsonArray, JsonContract, json_merge}}`.
 
-3. **Views**:
-   - Blade engine templates in `resources/views/**/*.blade.rs`.
-   - Use `@extends('layouts.app')`, `@section('content')`, `@yield('content')`, `@csrf`.
+3. **Models & Database**:
+   - Derive `PakemModel` (and optional `PakemFields` for zero-closure chaining).
+   - Fluent queries: `User::query(req.db()).where_eq("is_active", true).with("posts").get().await?`.
+   - Dynamic `Row`: use `row.string("col")?` / `row.int("col")?`.
 
-4. **Safety & Style**:
-   - Avoid raw `unwrap()` in production handlers; use `?` operator or return `AppError`.
-   - Avoid raw SQL strings vulnerable to injection; use Pakem query builder or prepared parameters.
+4. **Views**:
+   - Blade templates in `resources/views/**/*.blade.rs` using clean syntax without `$` (`@foreach(items as item)`, `{{{{ item.name }}}}`, `loop.index`, `@csrf`).
+
+5. **Safety**:
+   - Avoid `unwrap()` / `expect()` in public handlers; use `?` and `AppError`.
+   - Never build SQL with `format!`; always use `PakemModel`, `QueryBuilder`, or parameterized queries.
 "#
     )
 }
@@ -428,20 +330,26 @@ pub fn generate_claude_md(app_name: &str) -> String {
 This document guides Claude Code when working in this Pakem repository.
 
 ## Commands
-- Run server: `canting serve` (or `cargo run`)
-- Watch server (auto-reload): `canting watch`
+- Run server / auto-reload: `canting serve` / `canting watch`
 - Interactive REPL shell: `canting tinker`
-- Database migrations: `canting migrate` (rollback: `canting migrate:rollback`)
-- Database seeding: `canting db:seed`
-- Generate CRUD: `canting make:crud <ModelName>`
+- Database migrations & seeding: `canting migrate` / `canting db:seed`
+- Scaffold atomic module / CRUD: `canting make:module <feature>` / `canting make:crud <ModelName>`
+- Diagnostics & AI context: `canting doctor` / `canting manifest --context` / `canting mcp`
 - Run tests: `cargo test`
 
-## Architecture & Code Conventions
-- **Controller signature**: Always `pub async fn action(req: Request) -> impl IntoResponse` (Web) or `-> PakemResult` (API). Never use raw Axum extractors.
-- **ORM**: Derive `PakemModel` on all models. Use `Model::query(req.db())` for queries.
-- **Views**: Blade templates live in `resources/views/` as `.blade.rs`.
-- **Validation**: `req.validate_form::<T>()` for HTML forms, `req.validate_json::<T>()` for REST APIs.
-- **Error Handling**: Use `AppError` and the `?` operator instead of `unwrap()`.
+## Architecture & Pakem-First Conventions
+- **Atomic Modules**: `src/modules/<feature>/{{mod.rs,dto.rs,controller.rs,service.rs}}` (Typed DTO primary, or `PakemData` for dynamic JSON).
+- **Controllers**: Always return `PakemResult` with `req: Request` (or `#[controller]` macros). Render with `req.view("...").render().await` and redirect with `req.redirect("...").go().await`. Never use raw Axum extractors.
+- **ORM**: Derive `PakemModel` (and optional `PakemFields`). Use `Model::query(req.db())` with `.with("rel")`. Use `Row` getters (`row.string(...)?.`) for dynamic rows.
+- **Built-in Helpers (Mandatory)**:
+  - Pagination: `PaginationView`, `Page`, `LengthAwarePaginator`, `CursorPaginator`
+  - Date & Time: `PakemDate`, `PakemDateTime`, `PakemDateStrExt`, `PakemOptionDateStrExt`, `date_id`, `date_short`, `now_wib`, `today_wib`, `parse_date`, `parse_datetime`
+  - String & Ext: `PakemStrExt`, `PakemOptionStrExt`, `PakemResultExt`, `PakemF64Ext`, `mask`, `pad_left`, `digits`, `slug`, `limit`
+  - Collections: `PakemList`, `PakemListExt`, `distinct_by!`, `group_by!`, `key_by!`, `pluck!`, `sum_by!`
+  - Money & Validation: `rupiah`, `thousands`, `terbilang`, `terbilang_rupiah`, `Rules` (`check_nik`, `check_phone_id`)
+  - Encoding/Media/JSON: `pakem::support::{{hex, base64, media, json}}` and `pakem::fluent::*`
+- **Views**: Blade templates in `resources/views/*.blade.rs`, pure Rust-style without `$` (`@foreach(items as item)`, `{{{{ item.name }}}}`).
+- **Error Handling**: Use `AppError` and `?` instead of `unwrap()` / `expect()`.
 "#
     )
 }
@@ -542,10 +450,26 @@ mod tests {
         assert!(content.contains("Pakem Framework — Developer & AI Agent Guidelines (TokoApp)"));
         assert!(content.contains("req: Request"));
         assert!(content.contains("PakemModel"));
-        assert!(content.contains("Standard CRUD Blueprint"));
-        assert!(content.contains("View::make"));
+        assert!(content.contains("PakemFields"));
+        assert!(content.contains("Standard Atomic CRUD Blueprint"));
+        assert!(content.contains("req.view(\"products.index\")"));
+        assert!(content.contains("PakemResult"));
+        assert!(content.contains("pakem::support::hex"));
+        assert!(content.contains("LengthAwarePaginator"));
+        assert!(content.contains("CursorPaginator"));
+        assert!(content.contains("today_wib"));
+        assert!(content.contains("parse_datetime"));
+        assert!(content.contains("distinct_by!"));
+        assert!(content.contains("sum_by!"));
+        assert!(content.contains("terbilang_rupiah"));
+        assert!(content.contains("check_nik"));
+        assert!(content.contains("check_phone_id"));
+        assert!(content.contains("src/modules/<feature>/"));
+        assert!(content.contains("PakemData"));
         assert!(content.contains("req.paginate"));
         assert!(content.contains("DILARANG KERAS"));
+        assert!(!content.contains("View::make(\"dashboard.index\")"));
+        assert!(!content.contains(".go(&req).await"));
     }
 
     #[test]

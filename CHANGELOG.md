@@ -6,6 +6,16 @@ Format pencatatan mengacu pada [Keep a Changelog](https://keepachangelog.com/en/
 
 ---
 
+## [1.11.2] - 2026-12-31
+
+### ✨ Pembaruan Standar AI Context (`AGENTS.md`, `.cursorrules`, `copilot-instructions.md`, `CLAUDE.md`)
+- **Modernisasi `src/ai_context.rs`**:
+  - Mengganti pola usang (`impl IntoResponse`, `View::make(...).render(req)`, `.go(&req)`, `.expect(...)`, `$item`) ke standar modern Pakem (`PakemResult`, `req.view(...).render().await`, `.go().await`, `req.user_or_fail()?`, Blade tanpa `$`, dan `#[controller]` / `#[authorize]` / `#[can]` / `#[public]`).
+  - Menambahkan standar modul atomik `src/modules/<feature>/{mod.rs,dto.rs,controller.rs,service.rs}`, Dual-Method (`Typed DTO` / `PakemData`), `#[derive(PakemFields)]`, getter `Row`, serta daftar CLI modern (`canting make:module`, `canting doctor`, `canting manifest --context`, `canting mcp`).
+  - Menetapkan penggunaan wajib helper/macro bawaan Pakem: Pagination (`PaginationView`, `Page`, `LengthAwarePaginator`, `CursorPaginator`), Date & Time (`PakemDate`, `PakemDateTime`, `PakemDateStrExt`, `PakemOptionDateStrExt`, `date_id`, `date_short`, `now_wib`, `today_wib`, `parse_date`, `parse_datetime`), String & Ext (`PakemStrExt`, `PakemOptionStrExt`, `PakemResultExt`, `PakemF64Ext`, `mask`, `pad_left`, `digits`, `slug`, `limit`), Collections (`PakemList`, `PakemListExt`, `distinct_by!`, `group_by!`, `key_by!`, `pluck!`, `sum_by!`), Uang & Validasi (`rupiah`, `thousands`, `terbilang`, `terbilang_rupiah`, `Rules` termasuk `check_nik`, `check_phone_id`), serta `pakem::support::{hex, base64, media, json}`.
+
+---
+
 ## [1.11.1] - 2026-12-30
 
 ### 🐛 Perbaikan `.env` Saat `canting new`
